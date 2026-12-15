@@ -1,0 +1,204 @@
+global using Microsoft.Extensions.Hosting;
+global using System;
+global using System.IO;
+global using System.Linq;
+global using System.Collections.Generic;
+global using System.Threading;
+global using System.Threading.Tasks;
+global using System.Security.Cryptography;
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
+using System.Net.WebSockets;
+using System.Security.Cryptography.X509Certificates;
+using System.Text;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Logging;
+
+namespace LanClip;
+
+static class Vault
+{
+    public static string Dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"LanClip");
+    public static byte[] Protect(byte[] data) => ProtectedData.Protect(data,null,DataProtectionScope.CurrentUser);
+    public static byte[] Open(byte[] data) => ProtectedData.Unprotect(data,null,DataProtectionScope.CurrentUser);
+    public static void Save(string file,byte[] data){
+        string path=Path.Combine(Dir,file);
+        File.WriteAllBytes(path+".tmp",Protect(data));
+        File.Move(path+".tmp",path,true);
+    }
+    public static byte[]? Read(string file){
+        string path=Path.Combine(Dir,file);
+        return File.Exists(path)?Open(File.ReadAllBytes(path)):null;
+    }
+}
+
+sealed class Link
+{
+    public const int Port=39451, Max=16*1024*1024;
+    public const int TestPort=39453;
+    readonly object gate=new();
+    readonly X509Certificate2 cert;
+    readonly string pin;
+    readonly bool test;
+    WebApplication? host;
+    readonly CancellationTokenSource stop=new();
+    WebSocket? socket;
+    byte[]? secret=Vault.Read("peer");
+    byte[]? invite;
+    long until;
+    bool paused;
+    public bool Connected {get {lock(gate)return socket?.State==WebSocketState.Open;} }
+    public bool Paired {get {lock(gate)return secret!=null;} }
+    public bool Paused { get {lock(gate)return paused;} set {lock(gate){paused=value;if(value){socket?.Abort();socket=null;invite=null;}}} }
+    public Action<byte[]>? Received;
+    public Action<string>? FileStatus;
+    public string Inbox {get;}
+    public Transfers? Files {get; private set;}
+    public Link(bool testMode=false){
+        test=testMode;
+        Inbox=Path.Combine(test?Vault.Dir:Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),"Downloads"),"随贴");
+        var pfx=Vault.Read("identity");
+        if(pfx==null){
+            using var key=RSA.Create(2048);
+            var req=new CertificateRequest("CN=lanclip.local",key,HashAlgorithmName.SHA256,RSASignaturePadding.Pkcs1);
+            var names=new SubjectAlternativeNameBuilder();names.AddDnsName("lanclip.local");
+            req.CertificateExtensions.Add(names.Build());
+            using var temp=req.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1),DateTimeOffset.UtcNow.AddYears(10));
+            pfx=temp.Export(X509ContentType.Pfx);
+            Vault.Save("identity",pfx);
+        }
+        cert=X509CertificateLoader.LoadPkcs12(pfx,null,X509KeyStorageFlags.UserKeySet);
+        pin=Convert.ToHexString(SHA256.HashData(cert.RawData));
+    }
+    public static bool Private(IPAddress ip){
+        byte[] b=ip.GetAddressBytes();
+        return b.Length==4 && (b[0]==10 || b[0]==192 && b[1]==168 || b[0]==172 && b[1]>=16 && b[1]<=31);
+    }
+    public static IEnumerable<UnicastIPAddressInformation> Addresses() =>
+        NetworkInterface.GetAllNetworkInterfaces()
+        .Where(n=>n.OperationalStatus==OperationalStatus.Up && (n.NetworkInterfaceType is NetworkInterfaceType.Ethernet or NetworkInterfaceType.Wireless80211)
+        && !System.Text.RegularExpressions.Regex.IsMatch(n.Description+" "+n.Name,"virtual|VMware|vEthernet|VPN|tun|TAP-|Hyper-V|WSL|Loopback",System.Text.RegularExpressions.RegexOptions.IgnoreCase))
+        .OrderByDescending(n=>n.NetworkInterfaceType==NetworkInterfaceType.Wireless80211)
+        .SelectMany(n=>n.GetIPProperties().UnicastAddresses)
+        .Where(u=>Private(u.Address) && u.PrefixLength is >= 8 and <= 30);
+    bool Allowed(IPAddress? local,IPAddress? remote){
+        if(local==null || remote==null)return false;
+        if(test)return IPAddress.IsLoopback(local)&&IPAddress.IsLoopback(remote);
+        return Private(remote) && Addresses().Any(u=>u.Address.Equals(local)&&new System.Net.IPNetwork(u.Address,u.PrefixLength).Contains(remote));
+    }
+    public async Task Start(){
+        var b=WebApplication.CreateSlimBuilder(new WebApplicationOptions{Args=Array.Empty<string>(),ContentRootPath=AppContext.BaseDirectory});
+        b.Logging.ClearProviders();
+        b.WebHost.ConfigureKestrel(o=>{
+            o.AddServerHeader=false;
+            o.Limits.MaxConcurrentConnections=16;
+            o.Limits.MaxConcurrentUpgradedConnections=2;
+            o.Limits.RequestHeadersTimeout=TimeSpan.FromSeconds(6);
+            o.Listen(test?IPAddress.Loopback:IPAddress.Any,test?TestPort:Port,l=>l.UseHttps(cert));
+        });
+        host=b.Build();
+        host.UseWebSockets(new WebSocketOptions{KeepAliveInterval=TimeSpan.FromSeconds(12),KeepAliveTimeout=TimeSpan.FromSeconds(10)});
+        host.Run((RequestDelegate)Serve);
+        await host.StartAsync();
+        if(!test)_=Task.Run(Advertise);
+    }
+    public string Invite(string address){
+        lock(gate){
+            invite=RandomNumberGenerator.GetBytes(32);until=Environment.TickCount64+120000;
+            return $"LC1|{address}|{pin}|{Convert.ToBase64String(invite)}";
+        }
+    }
+    public void CancelInvite(){lock(gate)invite=null;}
+    public void Forget(){
+        lock(gate){
+            File.Delete(Path.Combine(Vault.Dir,"peer"));secret=null;invite=null;socket?.Abort();socket=null;
+        }
+    }
+    async Task Advertise(){
+        while(!stop.IsCancellationRequested){
+            try{
+                if(!Paused && Paired && !Connected){
+                    foreach(var u in Addresses()){
+                        using var udp=new UdpClient(new IPEndPoint(u.Address,0)){EnableBroadcast=true};
+                        byte[] a=u.Address.GetAddressBytes(),m=u.IPv4Mask.GetAddressBytes();
+                        for(int i=0;i<4;i++)a[i]|=(byte)~m[i];
+                        await udp.SendAsync(Encoding.ASCII.GetBytes("LC1|"+pin),new IPEndPoint(new IPAddress(a),Port+1));
+                    }
+                }
+            }catch(Exception){}
+            await Task.Delay(3500,stop.Token);
+        }
+    }
+    static bool Match(byte[]? expected,byte[] candidate)=> expected!=null && CryptographicOperations.FixedTimeEquals(expected,candidate);
+    async Task Serve(HttpContext ctx){
+        var c=ctx.Connection;
+        if(!Allowed(c.LocalIpAddress,c.RemoteIpAddress) || ctx.Request.Path!="/clip" || !ctx.WebSockets.IsWebSocketRequest){ctx.Response.StatusCode=404;return;}
+        bool pairing=ctx.Request.Headers["X-Pair"]=="1";
+        byte[] token;
+        try{ token=Convert.FromBase64String(ctx.Request.Headers["X-Token"].ToString()); }
+        catch(FormatException){ctx.Response.StatusCode=401;return;}
+        byte[] current;
+        lock(gate){
+            if(paused){ctx.Response.StatusCode=503;return;}
+            if(pairing && secret==null && Environment.TickCount64<until && Match(invite,token)){
+                current=RandomNumberGenerator.GetBytes(32);
+                Vault.Save("peer",current);
+                secret=current;invite=null;
+            }else if(!pairing && Match(secret,token))current=secret!;
+            else {ctx.Response.StatusCode=401;return;}
+        }
+        using var ws=await ctx.WebSockets.AcceptWebSocketAsync();
+        using var files=ctx.Request.Headers["X-Files"]=="1" ?
+            new Transfers(Inbox,frame=>SendOn(ws,frame),s=>FileStatus?.Invoke(s)):null;
+        try{
+            await ws.SendAsync(Encoding.ASCII.GetBytes("OK|"+Convert.ToBase64String(current)),WebSocketMessageType.Text,true,ctx.RequestAborted);
+            if(files!=null)await ws.SendAsync(Encoding.ASCII.GetBytes("FILES1"),WebSocketMessageType.Text,true,ctx.RequestAborted);
+            lock(gate){
+                if(paused || secret!=current)return;
+                socket?.Abort();socket=ws;Files=files;
+            }
+            byte[] buf=new byte[65536];
+            while(ws.State==WebSocketState.Open){
+                using var stream=new MemoryStream();
+                WebSocketReceiveResult res;
+                do{
+                    res=await ws.ReceiveAsync(new ArraySegment<byte>(buf),ctx.RequestAborted);
+                    if(res.MessageType!=WebSocketMessageType.Binary || stream.Length+res.Count>Max+1)return;
+                    stream.Write(buf,0,res.Count);
+                }while(!res.EndOfMessage);
+                if(stream.Length<2)return;
+                lock(gate)if(paused || socket!=ws)return;
+                if(stream.GetBuffer()[0] is 1 or 2)Received?.Invoke(stream.ToArray());
+                else if(files!=null && stream.GetBuffer()[0] is >=3 and <=7)await files.Handle(stream.ToArray());
+                else return;
+            }
+        }catch(WebSocketException){}catch(OperationCanceledException){}
+        finally{lock(gate)if(socket==ws){socket=null;Files=null;}}
+    }
+    readonly SemaphoreSlim sendLock=new(1);
+    public Task<bool> Send(byte[] frame){
+        WebSocket? ws;
+        lock(gate)ws=socket;
+        return SendOn(ws,frame);
+    }
+    async Task<bool> SendOn(WebSocket? ws,byte[] frame){
+        if(ws==null || frame.Length>Max+1)return false;
+        await sendLock.WaitAsync();
+        try{
+            lock(gate)if(ws!=socket || paused)return false;
+            using var timeout=new CancellationTokenSource(12000);
+            await ws.SendAsync(new ArraySegment<byte>(frame),WebSocketMessageType.Binary,true,timeout.Token);
+            return true;
+        }catch(Exception){return false;}finally{sendLock.Release();}
+    }
+    public async Task Close(){
+        stop.Cancel();Paused=true;
+        if(host!=null)await host.StopAsync(TimeSpan.FromSeconds(2));
+        cert.Dispose();
+    }
+}
+
+

@@ -1,0 +1,62 @@
+<Window x:Class="LanClip.MainWindow"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Title="随贴 · 局域网剪贴板" Icon="LanClip.ico" Width="476" Height="745" MinHeight="540" MinWidth="435" WindowStartupLocation="CenterScreen"
+ AllowDrop="True" PreviewDragOver="DragFiles" PreviewDrop="DropFiles"
+ Background="#F4F6FA" FontFamily="Microsoft YaHei UI" FontSize="13" Foreground="#192846">
+ <Window.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Padding" Value="11,7"/><Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Margin" Value="0,0,5,0"/><Setter Property="Background" Value="White"/>
+   <Setter Property="Foreground" Value="#304563"/><Setter Property="BorderBrush" Value="#DFE6EF"/>
+   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+   <Border Name="surface" Background="{TemplateBinding Background}" CornerRadius="7" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
+   <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
+   <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="surface" Property="BorderBrush" Value="#3976E2"/></Trigger>
+   <Trigger Property="IsPressed" Value="True"><Setter TargetName="surface" Property="Opacity" Value="0.65"/></Trigger></ControlTemplate.Triggers>
+   </ControlTemplate></Setter.Value></Setter>
+  </Style>
+ </Window.Resources>
+ <DockPanel Margin="18">
+  <Grid DockPanel.Dock="Top" Margin="0,0,0,15">
+   <StackPanel>
+    <StackPanel Orientation="Horizontal">
+     <Image Name="Brand" Width="32" Height="32" Margin="0,0,8,0" RenderOptions.BitmapScalingMode="HighQuality"/>
+     <TextBlock Text="随贴" FontSize="25" FontWeight="Bold"/>
+    </StackPanel>
+    <TextBlock x:Name="State" Margin="0,5,0,0" Foreground="#3366BE"/></StackPanel>
+   <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" VerticalAlignment="Center">
+    <Button Name="Pause" Click="DoPause">暂停</Button><Button Name="Pair" Click="DoPair" Background="#235DC1" Foreground="White">配对手机</Button>
+   </StackPanel>
+  </Grid>
+  <StackPanel DockPanel.Dock="Bottom">
+   <TextBlock Name="Message" Foreground="#345986" Margin="0,9" TextWrapping="Wrap"/>
+   <DockPanel><Button DockPanel.Dock="Right" Click="Clear">清空未收藏</Button>
+   <CheckBox Name="Auto" VerticalAlignment="Center" Click="AutoStart" Content="登录时启动" Margin="0,0,14,0"/>
+   <TextBlock Name="Count" VerticalAlignment="Center" Foreground="#536682"/></DockPanel>
+  </StackPanel>
+  <StackPanel DockPanel.Dock="Top">
+   <Border CornerRadius="9" Background="#E3EDFF" Padding="10" Margin="0,0,0,12">
+    <DockPanel>
+     <Button DockPanel.Dock="Right" Click="OpenInbox" Margin="0" ToolTip="打开下载目录中的随贴文件夹">接收目录</Button>
+     <Button DockPanel.Dock="Right" Click="PickFiles" Background="#235DC1" Foreground="White">选文件</Button>
+     <StackPanel VerticalAlignment="Center" Margin="2,0,6,0">
+      <TextBlock FontWeight="SemiBold" Text="传文件到手机"/>
+      <TextBlock Name="FileState" Text="也可以拖到此窗口" FontSize="12" TextTrimming="CharacterEllipsis" Foreground="#385B89" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+     </StackPanel>
+    </DockPanel>
+   </Border>
+   <Border CornerRadius="9" Background="White" Padding="12,10" Margin="0,0,0,12">
+    <Grid><TextBox Name="Query" Background="Transparent" BorderThickness="0" TextChanged="Search"/>
+    <TextBlock Name="Hint" IsHitTestVisible="False" Foreground="#8290A6" Text="搜索已复制的文字"/></Grid>
+   </Border>
+   <StackPanel Name="Tabs" Orientation="Horizontal" Margin="0,0,0,12">
+    <Button Click="Filter">全部</Button><Button Click="Filter">文字</Button><Button Click="Filter">图片</Button><Button Click="Filter">收藏</Button>
+   </StackPanel>
+  </StackPanel>
+  <Grid>
+   <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"><StackPanel Name="Rows"/></ScrollViewer>
+   <TextBlock x:Name="Empty" Foreground="#637490" TextAlignment="Center" VerticalAlignment="Center" LineHeight="26"/>
+  </Grid>
+ </DockPanel>
+</Window>

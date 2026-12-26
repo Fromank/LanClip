@@ -21,7 +21,21 @@ private fun safe(raw:String)=raw.map{c->if(c.isISOControl() || c.category==CharC
 
 internal class Transfers(private val app:Context,private val send:(ByteArray)->Boolean,private val report:(String)->Unit){
     private val resolver=app.contentResolver
-    private val busy=AtomicBoolean()
+    private var partial=""
+    @Volatile private var offset=0L
+    private val parts=app.getSharedPreferences("partial",0)
+    @Synchronized fun clean(){
+        for((key,v) in parts.all){
+            val raw=v.toString()
+            if((raw.substringBefore('|').toLongOrNull()?:0)<System.currentTimeMillis()-86400000 && key!=partial){
+                discard(Uri.parse(raw.substringAfter('|')))
+                parts.edit().remove(key).apply()
+            }
+        }
+    }
+    private fun discard(uri:Uri){
+        runCatching{resolver.delete(uri,MediaStore.MediaColumns.IS_PENDING+"=1",null)}
+    }
     private var incoming:ByteArray?=null
     private var dest:Uri?=null
     private var out:OutputStream?=null
@@ -30,9 +44,25 @@ internal class Transfers(private val app:Context,private val send:(ByteArray)->B
     private var written=0L
     @Volatile private var session=0L
     @Volatile private var waiter:Pair<ByteArray,CompletableFuture<Boolean>>?=null
-    private fun abandon(){
+    private var incomingJob=""
+    @Volatile private var outgoingJob=""
+    @Volatile private var finishing=false
+    @Synchronized fun cancel(id:String){
+        if(id==incomingJob){if(partial.isNotEmpty())incoming?.let{send(packet(7,it))};abandon("已取消");return}
+        if(id==outgoingJob && !finishing){
+            FileLog.update(app,id,state="取消中")
+            waiter?.second?.complete(false)
+        }
+    }
+    private fun abandon(result:String="已中断"){
+        if(incomingJob.isNotEmpty())FileLog.update(app,incomingJob,state=result)
+        incomingJob=""
         runCatching{out?.close()};out=null
-        dest?.let{runCatching{resolver.delete(it,null,null)}};dest=null;incoming=null
+        if(partial.isEmpty() || result!="已中断"){
+            dest?.let{discard(it)}
+            if(partial.isNotEmpty())parts.edit().remove(partial).apply()
+        }
+        partial="";dest=null;incoming=null
     }
     @Synchronized fun disconnect(){
         session++
@@ -44,18 +74,26 @@ internal class Transfers(private val app:Context,private val send:(ByteArray)->B
         val id=frame.copyOfRange(1,17)
         val type=frame[0].toInt()
         if(type==6){
-            waiter?.let{(key,ack)->if(key.contentEquals(id))ack.complete(frame.size==18 && frame[17].toInt()==1)}
+            waiter?.let{(key,ack)->if(key.contentEquals(id)){
+                if(frame.size==26)offset=ByteBuffer.wrap(frame,18,8).long
+                ack.complete(frame.size in listOf(18,26) && frame[17].toInt()==1)
+            }}
             return
         }
-        if(type==7){if(id.contentEquals(incoming))abandon();return}
+        if(type==7){
+            if(id.contentEquals(incoming))abandon("已取消")
+            if(waiter?.first?.contentEquals(id)==true && outgoingJob.isNotEmpty())cancel(outgoingJob)
+            return
+        }
         val success=runCatching{
-            if(type==3){
+            if(type==3 || type==10){
                 require(frame.size in 26..1050)
                 abandon()
                 expected=ByteBuffer.wrap(frame,17,8).long
                 require(expected in -1L..MAX_FILE)
                 val name=safe(String(frame,25,frame.size-25,Charsets.UTF_8))
                 incoming=id;written=0;digest.reset()
+                incomingJob=FileLog.begin(app,name,expected)
                 val meta=ContentValues().apply{
                     put(MediaStore.MediaColumns.DISPLAY_NAME,name)
                     put(MediaStore.MediaColumns.RELATIVE_PATH,INBOX)
@@ -63,9 +101,24 @@ internal class Transfers(private val app:Context,private val send:(ByteArray)->B
                         .getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream")
                     put(MediaStore.MediaColumns.IS_PENDING,1)
                 }
-                val uri=requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,meta))
+                if(type==10)partial=android.util.Base64.encodeToString(id,android.util.Base64.NO_WRAP)
+                val existing=if(partial.isEmpty())null else parts.getString(partial,null)?.substringAfter('|')?.let{Uri.parse(it)}
+                val prior=existing?.takeIf{uri->runCatching{
+                    resolver.query(uri,arrayOf(MediaStore.MediaColumns.IS_PENDING),null,null,null)?.use{it.moveToFirst() && it.getInt(0)==1}==true
+                }.getOrDefault(false)}
+                val uri=prior?:requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,meta))
                 dest=uri
-                out=requireNotNull(resolver.openOutputStream(uri))
+                if(partial.isNotEmpty())parts.edit().putString(partial,System.currentTimeMillis().toString()+"|"+uri).apply()
+                if(prior!=null)requireNotNull(resolver.openInputStream(uri)).use{stream->
+                    val block=ByteArray(CHUNK)
+                    while(true){
+                        val n=stream.read(block)
+                        if(n<0)break
+                        written+=n;require(written<=expected);digest.update(block,0,n)
+                    }
+                }
+                out=requireNotNull(resolver.openOutputStream(uri,if(prior==null)"w" else "wa"))
+                FileLog.update(app,incomingJob,written)
                 report("正在接收 · $name")
             }else{
                 require(id.contentEquals(incoming))
@@ -75,70 +128,71 @@ internal class Transfers(private val app:Context,private val send:(ByteArray)->B
                         val n=frame.size-17
                         require(n in 1..CHUNK && written+n<=if(expected<0)MAX_FILE else expected)
                         stream.write(frame,17,n);digest.update(frame,17,n);written+=n
+                        FileLog.update(app,incomingJob,written)
                     }
                     5->{
                         require(frame.size==49 && (expected<0 || expected==written) && digest.digest().contentEquals(frame.copyOfRange(17,49)))
                         stream.close();out=null
                         val values=ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)}
                         check(resolver.update(requireNotNull(dest),values,null,null)==1)
-                        dest=null;incoming=null
+                        val saved=dest
+                        if(partial.isNotEmpty())parts.edit().remove(partial).apply()
+                        partial="";dest=null;incoming=null
+                        FileLog.update(app,incomingJob,written,"已保存",saved);incomingJob=""
                         report("已保存到 下载 / 随贴")
                     }
                     else->error("未知文件消息")
                 }
             }
-        }.onFailure{if(id.contentEquals(incoming))abandon();report("接收失败，请检查剩余空间")}.isSuccess
-        send(packet(6,id,byteArrayOf(if(success)1 else 0)))
+        }.onFailure{if(id.contentEquals(incoming))abandon("失败");report("接收失败，请检查剩余空间")}.isSuccess
+        send(packet(6,id,if(success && type==10)ByteBuffer.allocate(9).put(1).putLong(written).array() else byteArrayOf(if(success)1 else 0)))
     }
-    private fun transfer(uri:Uri,epoch:Long){
-        require(uri.scheme=="content")
-        val uuid=UUID.randomUUID()
+    fun transfer(item:ParcelItem,modern:Boolean){
+        val epoch=session
+        val uuid=UUID.fromString(item.id)
         val id=ByteBuffer.allocate(16).putLong(uuid.mostSignificantBits).putLong(uuid.leastSignificantBits).array()
+        offset=0
         fun exchange(type:Int,data:ByteArray){
             val ack=CompletableFuture<Boolean>()
             waiter=id to ack
-            check(session==epoch && send(packet(type,id,data)) && ack.get(30,TimeUnit.SECONDS))
+            check(!FileLog.cancelled(outgoingJob) && session==epoch && send(packet(type,id,data)) && ack.get(if(type==10)180L else 30L,TimeUnit.SECONDS))
         }
-        var name="文件"
-        var length=-1L
-        resolver.query(uri,arrayOf(OpenableColumns.DISPLAY_NAME,OpenableColumns.SIZE),null,null,null)?.use{c->
-            if(c.moveToFirst()){
-                c.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf{it>=0}?.let{name=safe(c.getString(it).orEmpty())}
-                c.getColumnIndex(OpenableColumns.SIZE).takeIf{it>=0 && !c.isNull(it)}?.let{length=c.getLong(it)}
-            }
-        }
-        require(length in -1..MAX_FILE)
+        val name=item.name
+        val length=item.size
+        outgoingJob=FileLog.begin(app,name,length,Uri.parse("lanclip:"+item.id),item.id)
         try{
-            requireNotNull(resolver.openInputStream(uri)).use{stream->
-                exchange(3,ByteBuffer.allocate(8).putLong(length).array()+name.toByteArray())
+            require(length in -1..MAX_FILE)
+            item.file(app).inputStream().use{stream->
+                exchange(if(modern)10 else 3,ByteBuffer.allocate(8).putLong(length).array()+name.toByteArray())
                 val hash=MessageDigest.getInstance("SHA-256")
                 val buf=ByteArray(CHUNK)
                 var sent=0L
+                require(offset in 0..length)
+                while(sent<offset){
+                    check(!FileLog.cancelled(outgoingJob) && session==epoch)
+                    val n=stream.read(buf,0,minOf(CHUNK.toLong(),offset-sent).toInt())
+                    check(n>0);hash.update(buf,0,n);sent+=n
+                }
+                FileLog.update(app,outgoingJob,sent)
                 while(true){
                     val n=stream.read(buf)
                     if(n<0)break
                     if(n==0)continue
                     sent+=n;require(sent<=MAX_FILE);hash.update(buf,0,n)
                     exchange(4,if(n==CHUNK)buf else buf.copyOf(n))
+                    FileLog.update(app,outgoingJob,sent)
                     report(if(length>0)"发送中 "+sent*100/length+"% · "+name else "发送中 · "+name)
                 }
+                finishing=true
                 exchange(5,hash.digest())
+                FileLog.update(app,outgoingJob,sent,"已保存")
             }
-        }catch(e:Exception){if(session==epoch)send(packet(7,id));throw e}
-        finally{waiter=null}
-    }
-    fun start(uris:List<Uri>,done:(String)->Unit):Boolean{
-        if(uris.isEmpty() || !busy.compareAndSet(false,true))return false
-        val epoch=session
-        Thread({
-            var count=0
-            val msg=try{
-                for(uri in uris){transfer(uri,epoch);count++}
-                "电脑已保存 $count 个文件"
-            }catch(_:Exception){"已确认 $count 个，请检查连接、读取权限和 8 GiB 限制"}
-            finally{busy.set(false)}
-            report(msg);done(msg)
-        },"lanclip-files").start()
-        return true
+        }catch(e:Exception){
+            val cancelled=FileLog.cancelled(outgoingJob)
+            FileLog.update(app,outgoingJob,state=if(cancelled)"已取消" else "未确认")
+            if(session==epoch && (!modern || cancelled))send(packet(7,id))
+            if(cancelled)throw java.util.concurrent.CancellationException()
+            throw e
+        }finally{waiter=null;outgoingJob="";finishing=false}
     }
 }

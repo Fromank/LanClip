@@ -53,8 +53,40 @@ sealed class Link
     public bool Connected {get {lock(gate)return socket?.State==WebSocketState.Open;} }
     public bool Paired {get {lock(gate)return secret!=null;} }
     public bool Paused { get {lock(gate)return paused;} set {lock(gate){paused=value;if(value){socket?.Abort();socket=null;invite=null;}}} }
-    public Action<byte[]>? Received;
+    public Func<byte[],Task<bool>>? Received;
+    public readonly FileJournal Journal=new();
+    bool receipts;
+    public string PeerVersion {get;private set;}="";
+    public Action<byte[]>? Station;
+    public string PeerId {get {lock(gate)return secret==null?"":Convert.ToHexString(SHA256.HashData(secret));}}
+    readonly Dictionary<Guid,(WebSocket Peer,TaskCompletionSource<bool?> Done)> waiting=new();
+    public enum Delivery { Failed, Sent, Confirmed, Rejected, Unconfirmed }
+    public async Task<Delivery> Deliver(byte[] frame){
+        if(frame.Length is <2 or >Max+1 || frame[0] is not (1 or 2))return Delivery.Failed;
+        Guid id=Guid.NewGuid();
+        WebSocket peer;
+        TaskCompletionSource<bool?>? done=null;
+        lock(gate){
+            if(paused || socket==null)return Delivery.Failed;
+            peer=socket;
+            if(receipts){
+                if(waiting.Count>=64)return Delivery.Failed;
+                done=new(TaskCreationOptions.RunContinuationsAsynchronously);
+                waiting[id]=(peer,done);
+            }
+        }
+        if(done==null)return await SendOn(peer,frame)?Delivery.Sent:Delivery.Failed;
+        try{
+            var message=new byte[frame.Length+17];message[0]=8;
+            id.TryWriteBytes(message.AsSpan(1));frame.CopyTo(message,17);
+            if(!await SendOn(peer,message))return Delivery.Failed;
+            var ok=await done.Task.WaitAsync(TimeSpan.FromSeconds(12));
+            return ok switch{true=>Delivery.Confirmed,false=>Delivery.Rejected,null=>Delivery.Unconfirmed};
+        }catch(TimeoutException){return Delivery.Unconfirmed;}
+        finally{lock(gate)waiting.Remove(id);}
+    }
     public Action<string>? FileStatus;
+    public Action<int>? FileProgress;
     public string Inbox {get;}
     public Transfers? Files {get; private set;}
     public Link(bool testMode=false){
@@ -150,15 +182,20 @@ sealed class Link
             }else if(!pairing && Match(secret,token))current=secret!;
             else {ctx.Response.StatusCode=401;return;}
         }
+        bool modern=ctx.Request.Headers["X-Station"]=="1";
+        bool ack=ctx.Request.Headers["X-Receipts"]=="1";
         using var ws=await ctx.WebSockets.AcceptWebSocketAsync();
         using var files=ctx.Request.Headers["X-Files"]=="1" ?
-            new Transfers(Inbox,frame=>SendOn(ws,frame),s=>FileStatus?.Invoke(s)):null;
+            new Transfers(Inbox,frame=>SendOn(ws,frame),s=>FileStatus?.Invoke(s),p=>FileProgress?.Invoke(p),Journal){Modern=modern}:null;
         try{
             await ws.SendAsync(Encoding.ASCII.GetBytes("OK|"+Convert.ToBase64String(current)),WebSocketMessageType.Text,true,ctx.RequestAborted);
+            if(ack)await ws.SendAsync("RECEIPTS1"u8.ToArray(),WebSocketMessageType.Text,true,ctx.RequestAborted);
+            if(modern)await ws.SendAsync("STATION1|1.8"u8.ToArray(),WebSocketMessageType.Text,true,ctx.RequestAborted);
             if(files!=null)await ws.SendAsync(Encoding.ASCII.GetBytes("FILES1"),WebSocketMessageType.Text,true,ctx.RequestAborted);
             lock(gate){
                 if(paused || secret!=current)return;
-                socket?.Abort();socket=ws;Files=files;
+                socket?.Abort();socket=ws;Files=files;receipts=ack;
+                PeerVersion=modern?ctx.Request.Headers["X-Version"].ToString()[..Math.Min(16,ctx.Request.Headers["X-Version"].ToString().Length)]:"旧版";
             }
             byte[] buf=new byte[65536];
             while(ws.State==WebSocketState.Open){
@@ -166,17 +203,31 @@ sealed class Link
                 WebSocketReceiveResult res;
                 do{
                     res=await ws.ReceiveAsync(new ArraySegment<byte>(buf),ctx.RequestAborted);
-                    if(res.MessageType!=WebSocketMessageType.Binary || stream.Length+res.Count>Max+1)return;
+                    if(res.MessageType!=WebSocketMessageType.Binary || stream.Length+res.Count>Max+18)return;
                     stream.Write(buf,0,res.Count);
                 }while(!res.EndOfMessage);
                 if(stream.Length<2)return;
                 lock(gate)if(paused || socket!=ws)return;
-                if(stream.GetBuffer()[0] is 1 or 2)Received?.Invoke(stream.ToArray());
-                else if(files!=null && stream.GetBuffer()[0] is >=3 and <=7)await files.Handle(stream.ToArray());
+                var bytes=stream.GetBuffer();
+                if(ack && bytes[0]==9 && stream.Length==18){
+                    var id=new Guid(bytes.AsSpan(1,16));
+                    lock(gate)if(waiting.TryGetValue(id,out var item) && item.Peer==ws)item.Done.TrySetResult(bytes[17]==1);
+                }else if(ack && bytes[0]==8 && stream.Length>=19 && bytes[17] is 1 or 2){
+                    var reply=bytes.AsSpan(0,18).ToArray();reply[0]=9;
+                    bool placed=Received!=null && await Received(bytes.AsSpan(17,(int)stream.Length-17).ToArray());
+                    reply[17]=(byte)(placed?1:0);
+                    if(!await SendOn(ws,reply))return;
+                }else if(stream.Length>Max+1)return;
+                else if(bytes[0] is 1 or 2){if(Received!=null)await Received(stream.ToArray());}
+                else if(modern && bytes[0] is 11 or 12 && stream.Length<=65536)Station?.Invoke(stream.ToArray());
+                else if(files!=null && (bytes[0] is >=3 and <=7 || modern && bytes[0]==10))await files.Handle(stream.ToArray());
                 else return;
             }
         }catch(WebSocketException){}catch(OperationCanceledException){}
-        finally{lock(gate)if(socket==ws){socket=null;Files=null;}}
+        finally{lock(gate){
+            foreach(var item in waiting.Values)if(item.Peer==ws)item.Done.TrySetResult(null);
+            if(socket==ws){socket=null;Files=null;}
+        }}
     }
     readonly SemaphoreSlim sendLock=new(1);
     public Task<bool> Send(byte[] frame){
@@ -185,7 +236,7 @@ sealed class Link
         return SendOn(ws,frame);
     }
     async Task<bool> SendOn(WebSocket? ws,byte[] frame){
-        if(ws==null || frame.Length>Max+1)return false;
+        if(ws==null || frame.Length>Max+18)return false;
         await sendLock.WaitAsync();
         try{
             lock(gate)if(ws!=socket || paused)return false;
@@ -200,5 +251,3 @@ sealed class Link
         cert.Dispose();
     }
 }
-
-

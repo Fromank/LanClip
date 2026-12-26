@@ -28,9 +28,35 @@ internal fun Context.albumPaths():List<String>{
     return found.toList()
 }
 
+internal data class Missed(val id:Long,val gen:Long,val date:Long,val shot:Boolean){
+    val uri:Uri get()=ContentUris.withAppendedId(images,id)
+    val key:String get()="$id:$gen:$date:$shot"
+}
+internal object Outbox {
+    fun list(c:Context):List<Missed> = c.settings.getStringSet("missed",null).orEmpty().mapNotNull{
+        runCatching{val a=it.split(':');Missed(a[0].toLong(),a[1].toLong(),a[2].toLong(),a[3].toBoolean())}.getOrNull()
+    }.sortedByDescending{it.gen}
+    @Synchronized fun add(c:Context,item:Missed){
+        if(c.settings.getBoolean("catchup",false) && c.settings.contains("pin"))
+            c.settings.edit().putStringSet("missed",(listOf(item)+list(c)).distinctBy{it.id}.take(50).map{it.key}.toSet()).apply()
+    }
+    @Synchronized fun remove(c:Context,item:Missed?=null){
+        val rest=if(item==null)emptySet() else c.settings.getStringSet("missed",null).orEmpty()-item.key
+        c.settings.edit().putStringSet("missed",rest).apply()
+    }
+    fun allowed(c:Context,item:Missed):Boolean{
+        if(!c.canReadImages() || !c.settings.getBoolean("catchup",false) || item !in list(c))return false
+        return c.contentResolver.query(item.uri,arrayOf("relative_path","generation_added","is_pending","is_trashed"),null,null,null)?.use{
+            if(!it.moveToFirst() || it.getLong(1)!=item.gen || it.getInt(2)!=0 || it.getInt(3)!=0)return@use false
+            val dir=it.getString(0)?.trimEnd('/') ?: return@use false
+            if(item.shot)screenshot(dir) && c.settings.getBoolean("shots",false)
+            else !screenshot(dir) && dir in c.selectedAlbums() && dir!="Download/随贴"
+        }==true
+    }
+}
 // Keep a separate lower bound for every period of consent and connectivity.
 // Pending files become visible on publication, possibly after other images.
-internal class Albums(private val app:Context, private val send:(ByteArray)->Boolean,private val report:(String)->Unit) {
+internal class Albums(private val app:Context, private val send:(ByteArray,Missed)->Boolean,private val report:(String)->Unit) {
     private var version:String?=null
     private var start=0L
     private var scanned=0L
@@ -44,7 +70,7 @@ internal class Albums(private val app:Context, private val send:(ByteArray)->Boo
         scanned=start
         version=v
     }
-    fun scan(){
+    fun scan(offline:Boolean=false){
         if(!app.canReadImages())return
         if(version==null || MediaStore.getVersion(app,VOLUME)!=version){reset();return}
         val end=MediaStore.getGeneration(app,VOLUME)
@@ -52,7 +78,7 @@ internal class Albums(private val app:Context, private val send:(ByteArray)->Boo
         val dirs=app.selectedAlbums()
         val shots=app.settings.getBoolean("shots",false)
         val args=arrayOf(start.toString(),scanned.toString(),end.toString())
-        app.contentResolver.query(images,arrayOf("_id","relative_path","_size","mime_type"),
+        app.contentResolver.query(images,arrayOf("_id","relative_path","_size","mime_type","generation_added","date_added"),
             "generation_added>? AND generation_modified>? AND generation_modified<=? AND is_pending=0 AND is_trashed=0",
             args,"generation_added ASC, _id ASC")?.use{r->
             while(r.moveToNext()){
@@ -61,19 +87,20 @@ internal class Albums(private val app:Context, private val send:(ByteArray)->Boo
                 val shot=screenshot(dir)
                 if(if(shot) !shots else dir !in dirs || dir=="Download/随贴")continue
                 if(r.getLong(2)<=0 || !handled.add(id))continue
+                val item=Missed(id,r.getLong(4),r.getLong(5),shot)
+                if(offline){Outbox.add(app,item);continue}
                 if(r.getLong(2)>LIMIT){report("图片超过 16 MiB，已跳过");continue}
                 runCatching{
                     val uri=ContentUris.withAppendedId(images,id)
                     val frame=readImage(uri,r.getString(3))
                     if(!app.canReadImages() || (if(shot) !app.settings.getBoolean("shots",false) else dir !in app.selectedAlbums()))return
-                    if(send(frame))report(if(shot)"已发送新截图" else "已发送相册新图片")
-                    else report("图片未发出，请检查连接")
+                    if(!send(frame,item)) {Outbox.add(app,item);report("图片未发出，请检查连接")}
                 }.onFailure{report("图片过大或无法读取，已跳过")}
             }
             scanned=end
         }
     }
-    private fun readImage(uri:Uri,mime:String?):ByteArray{
+    fun readImage(uri:Uri,mime:String?):ByteArray{
         val out=object:ByteArrayOutputStream(){
             override fun write(b:ByteArray,off:Int,len:Int){
                 require(count+len<=LIMIT+1)

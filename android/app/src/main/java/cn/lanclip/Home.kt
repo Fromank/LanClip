@@ -24,7 +24,7 @@ fun Context.sendCurrent(){
     toast(when {
         text.isNullOrEmpty()->"剪贴板没有文字"
         data.description.sensitive()->"已跳过标为敏感的内容"
-        service.sendText(text)->"已发往电脑"
+        service.sendText(text)->"已提交，请在首页查看回执"
         else->"未发送，请检查连接或文字长度"
     })
 }
@@ -47,42 +47,128 @@ class Home:Activity(){
     private lateinit var state:TextView
     private lateinit var action:Button
     private lateinit var shots:Switch
-    private lateinit var albums:Button
+    private lateinit var albums:TextView
     private lateinit var auto:Switch
     private lateinit var pair:Button
     private val handler=Handler(Looper.getMainLooper())
+    private lateinit var details:TextView
+    private lateinit var last:TextView
+    private lateinit var reader:TextView
+    private lateinit var dot:View
+    private lateinit var missed:TextView
+    private lateinit var catchup:Switch
+    private lateinit var keep:Switch
+    private var lastReady:Boolean?=null
+    private fun TextView.display(value:String){
+        if(text.toString()!=value)text=value
+    }
     private val tick=object:Runnable{
         override fun run(){
             val s=Sync.active
-            state.text=if(s!=null) s.status()+"\n"+s.lastEvent
-                else if(settings.contains("pin")) "同步已停止" else "还未配对\n电脑打开随贴，点击「配对手机」"
-            action.text=if(s==null)"开始同步" else "停止同步"
-            action.isEnabled=settings.contains("pin")
-            pair.text=if(settings.contains("pin"))"管理已配对的电脑" else "扫码配对"
+            val paired=settings.contains("pin")
+            val ready=s?.ready()==true
+            val status=s?.status().orEmpty()
+            val summary=status.substringBefore('\n')
+            val expired=summary.startsWith("配对失效")
+            state.display(when{
+                !paired->"连接你的电脑"
+                s==null->"同步已停止"
+                ready->"电脑已连接"
+                expired->"配对失效"
+                else->summary.substringBefore("  ·")
+            })
+            details.display(when{
+                !paired->"在电脑端点击「配对手机」"
+                expired->"在电脑解除配对后重新扫码"
+                else->summary.substringAfter("·",settings.getString("ip","").orEmpty()).trim()
+            })
+            if(lastReady!=ready){
+                dot.background=shape(if(ready)"#67F7C3" else "#CCD9FF")
+                lastReady=ready
+            }
+            last.display(if(s!=null && !ready && !expired)"正在自动重连 · 点此立即重试" else s?.lastEvent.orEmpty())
+            val count=settings.getStringSet("missed",null)?.size?:0
+            missed.display(if(count==0)"待补传" else "待补传 $count")
+            last.visibility=if(s==null)View.GONE else View.VISIBLE
+            reader.display(if(auto.isChecked && s!=null)status.substringAfter('\n',"需 Shizuku 授权") else "需 Shizuku 授权")
+            action.visibility=if(paired)View.VISIBLE else View.GONE
+            action.display(if(s==null)"开始同步" else "停止同步")
+            pair.display(if(paired)"设备管理" else "扫码配对")
             handler.postDelayed(this,900)
         }
     }
     private fun dp(v:Int)=(resources.displayMetrics.density*v).toInt()
-    private fun shape(color:String)=GradientDrawable().apply{setColor(Color.parseColor(color));cornerRadius=dp(14).toFloat()}
-    private fun <T:View> put(v:T):T{
-        column.addView(v,LinearLayout.LayoutParams(-1,-2).apply{bottomMargin=dp(10)})
-        return v
+    private fun shape(color:String,r:Int=14)=GradientDrawable().apply{setColor(Color.parseColor(color));cornerRadius=dp(r).toFloat()}
+    private fun View.pad(x:Int,y:Int=x)=setPadding(dp(x),dp(y),dp(x),dp(y))
+    private fun box(row:Boolean=false)=LinearLayout(this).apply{
+        orientation=if(row)LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
+        if(row)gravity=Gravity.CENTER_VERTICAL
     }
-    private fun label(t:String,size:Int=14)=put(TextView(this).apply{
-        text=t;textSize=size.toFloat();setTextColor(Color.parseColor("#263B58"));setLineSpacing(dp(4).toFloat(),1f)
-    })
-    private fun button(t:String,blue:Boolean=false,f:()->Unit)=put(Button(this).apply{
-        text=t;isAllCaps=false;textSize=15f
-        setTextColor(Color.parseColor(if(blue)"#FFFFFF" else "#235DC1"))
-        background=shape(if(blue)"#235DC1" else "#FFFFFF")
-        setOnClickListener{f()}
-    })
-    private fun option(t:String,k:String,f:(Boolean)->Unit)=put(Switch(this).apply{
-        text=t;textSize=15f;setTextColor(Color.parseColor("#192846"))
-        background=shape("#FFFFFF");setPadding(dp(14),dp(12),dp(14),dp(12))
-        isChecked=settings.getBoolean(k,false)
+    private fun LinearLayout.place(v:View,w:Int=-1,h:Int=-2,weight:Float=0f,top:Int=0,left:Int=0){
+        addView(v,LinearLayout.LayoutParams(if(w>0)dp(w) else w,if(h>0)dp(h) else h,weight).apply{
+            topMargin=dp(top);leftMargin=dp(left)
+        })
+    }
+    private fun txt(value:String,size:Int,color:String="#192846",bold:Boolean=false)=TextView(this).apply{
+        text=value;textSize=size.toFloat();setTextColor(Color.parseColor(color))
+        if(bold)setTypeface(android.graphics.Typeface.DEFAULT_BOLD)
+    }
+    private fun View.touch(f:()->Unit){
+        foreground=android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x20275AD1),null,shape("#FFFFFF"))
+        isFocusable=true;setOnClickListener{f()}
+    }
+    private fun control(title:String,f:()->Unit)=Button(this).apply{
+        text=title;textSize=14f;isAllCaps=false;minWidth=0;minimumWidth=0;minHeight=dp(48);stateListAnimator=null
+        setTextColor(Color.parseColor("#24489D"));background=shape("#FFFFFF",14);pad(5,8);touch(f)
+    }
+    private fun section(title:String){
+        column.place(txt(title,17,bold=true),top=20)
+    }
+    private fun glyph(res:Int)=ImageView(this).apply{setImageResource(res)}
+    private fun LinearLayout.quick(res:Int,title:String,f:()->Unit){
+        val item=box().apply{
+            gravity=Gravity.CENTER;pad(2,12)
+            place(glyph(res),41,41)
+            place(txt(title,14,bold=true).apply{gravity=Gravity.CENTER},-2,top=5)
+            touch(f)
+        }
+        if(childCount!=0)place(View(this@Home).apply{setBackgroundColor(0xFFE8EDF6.toInt())},1,40)
+        place(item,0,-2,1f)
+    }
+    private fun LinearLayout.line(icon:Int,title:String,sub:TextView,end:View?=null,f:()->Unit){
+        if(childCount>0)place(View(this@Home).apply{setBackgroundColor(0xFFEBEFF6.toInt())},h=1,left=60)
+        val row=box(true).apply{
+            minimumHeight=dp(66);pad(14,10)
+            val (ink,tone)=when(icon){
+                R.drawable.photo->"#087F70" to "#DBF6EF"
+                R.drawable.clipboard->"#704BBB" to "#F0EAFE"
+                R.drawable.grid->"#AA630D" to "#FFF2DA"
+                else->"#2959CD" to "#E7EFFF"
+            }
+            place(glyph(icon).apply{setColorFilter(Color.parseColor(ink));background=shape(tone,11);pad(7)},35,35)
+            val words=box().apply{place(txt(title,15,bold=true));place(sub,top=3)}
+            place(words,0,-2,1f,left=11)
+            if(end!=null)place(end,-2,left=6) else place(txt("›",24,"#8394AD"),-2,left=6)
+            touch(f)
+        }
+        place(row)
+    }
+    private fun hint(value:String)=txt(value,12,"#576A85")
+    private fun toggle(k:String,initial:Boolean=false,f:(Boolean)->Unit)=Switch(this).apply{
+        minHeight=dp(48);minimumWidth=dp(48)
+        trackDrawable=android.graphics.drawable.StateListDrawable().apply{
+            fun rail(color:String)=shape(color,14).apply{setSize(dp(44),dp(26));setPadding(dp(3),0,dp(3),0)}
+            addState(intArrayOf(android.R.attr.state_checked),rail("#315DDE"))
+            addState(intArrayOf(),rail("#ADBBD1"))
+        }
+        thumbDrawable=android.graphics.drawable.LayerDrawable(arrayOf(shape("#FFFFFF",12))).apply{
+            setLayerSize(0,dp(20),dp(20))
+            setLayerGravity(0,Gravity.CENTER)
+        }
+        switchMinWidth=dp(44)
+        isChecked=settings.getBoolean(k,initial)
         setOnClickListener{f(isChecked)}
-    })
+    }
     private val permission=Shizuku.OnRequestPermissionResultListener{code,grant->
         if(code==19){
             auto.isChecked=grant==PERMISSION_GRANTED
@@ -95,43 +181,108 @@ class Home:Activity(){
         val scroll=ScrollView(this).apply{
             addView(column)
             setOnApplyWindowInsetsListener{v,i->
-                val sys=i.getInsets(WindowInsets.Type.systemBars())
-                v.setPadding(dp(20),sys.top+dp(16),dp(20),sys.bottom+dp(12));i
+                val sys=i.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+                val side=maxOf(dp(16),(v.width-sys.left-sys.right-dp(540))/2)
+                v.setPadding(sys.left+side,sys.top+dp(6),sys.right+side,sys.bottom+dp(18));i
             }
         }
         setContentView(scroll)
-        label("随贴",30)
-        state=label("",16).apply{
-            background=shape("#DEEBFF");setPadding(dp(16),dp(14),dp(16),dp(14))
+        val header=box(true)
+        header.place(glyph(R.drawable.brand_mark),36,36)
+        header.place(txt("随贴",23,bold=true),0,-2,1f,left=10)
+        header.place(glyph(R.drawable.help_circle).apply{
+            contentDescription="使用帮助";tooltipText="使用帮助";pad(11)
+            touch{AlertDialog.Builder(this@Home).setTitle("使用随贴")
+                .setMessage("让手机和电脑连接同一 Wi-Fi 或个人热点，扫描电脑上的配对码。\n\n从文件管理或相册分享给随贴，也可以发送文件。收到的文件保存在「下载 / 随贴」。\n\n手动发送文字无需 Shizuku。停止同步后不会随开机自动连接。")
+                .setPositiveButton("知道了",null).show()}
+        },48,48)
+        column.place(header)
+        val hero=FrameLayout(this).apply{
+            background=shape("#25459B",22)
+            clipToOutline=true
         }
-        pair=button("扫码配对",true){
+        column.place(hero,top=10)
+        val artWidth=if(resources.configuration.screenWidthDp<350)157 else 184
+        hero.addView(glyph(R.drawable.horizon).apply{
+            scaleType=ImageView.ScaleType.FIT_XY
+        },FrameLayout.LayoutParams(dp(artWidth),dp(102),Gravity.TOP or Gravity.END))
+        hero.addView(View(this).apply{
+            background=GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,intArrayOf(
+                0x0025459B,0xFF25459B.toInt()))
+        },FrameLayout.LayoutParams(-1,dp(22)).apply{topMargin=dp(80)})
+        val panel=box().apply{pad(16,15)}
+        hero.addView(panel,FrameLayout.LayoutParams(-1,-2))
+        val info=box().apply{
+            minimumHeight=dp(68)
+            setPadding(0,0,dp(artWidth-58),0)
+        }
+        val status=box(true)
+        dot=View(this)
+        status.place(dot,8,8)
+        state=txt("",19,"#FFFFFF",true)
+        status.place(state,0,-2,1f,left=8)
+        info.place(status)
+        details=txt("",13,"#E4ECFF")
+        info.place(details,top=5)
+        panel.place(info)
+        pair=control("扫码配对"){
             if(settings.contains("pin")) manage()
             else if(checkSelfPermission(Manifest.permission.CAMERA)==PERMISSION_GRANTED)scan()
             else requestPermissions(arrayOf(Manifest.permission.CAMERA),1)
         }
-        action=button("开始同步"){if(Sync.active==null)start() else stop()}
-        label("文件互传",18)
-        button("选择文件发到电脑"){
+        action=control("开始同步"){if(Sync.active==null)start() else stop()}
+        action.background=shape("#25FFFFFF",14).apply{setStroke(dp(1),0x55FFFFFF)};action.setTextColor(Color.WHITE)
+        val buttons=box(true)
+        buttons.place(pair,0,-2,1f);buttons.place(action,0,-2,1f,left=10)
+        panel.place(buttons,top=6)
+        last=txt("",12,"#EEF5FF")
+        last.maxLines=2;last.ellipsize=android.text.TextUtils.TruncateAt.END
+        last.setOnClickListener{Sync.active?.let{if(!it.ready()){it.reconnect();toast("正在重试连接")}}}
+        panel.place(last,top=10)
+        section("快捷操作")
+        val quick=box(true).apply{background=shape("#FFFFFF",19)}
+        column.place(quick,top=10)
+        quick.quick(R.drawable.send_text,"发文字"){sendCurrent()}
+        quick.quick(R.drawable.send_folder,"发文件"){
             @Suppress("DEPRECATION")
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply{
                 addCategory(Intent.CATEGORY_OPENABLE);type="*/*"
                 putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
             },10)
         }
-        label("也可以从其他应用分享给随贴。接收的文件保存在「下载 / 随贴」。")
-        label("自动发送图片",18)
-        shots=option("自动发送新截图","shots"){enabled->
+        quick.quick(R.drawable.send_photo,"分享收图"){
+            val file=File(cacheDir,"received/"+settings.getString("latest",""))
+            if(!file.isFile)toast("暂无图片") else{
+                val uri=FileProvider.getUriForFile(this,"$packageName.images",file)
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{
+                    type=contentResolver.getType(uri)?:"image/*";putExtra(Intent.EXTRA_STREAM,uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                },"分享图片"))
+            }
+        }
+        val library=box(true)
+        fun entry(title:String,page:Int)=control(title){
+            startActivity(Intent(this,Desk::class.java).putExtra("tab",page))
+        }
+        library.place(entry("剪贴板",0),0,-2,1f)
+        missed=entry("待补传",1)
+        library.place(missed,0,-2,1f,left=7)
+        library.place(entry("传输中心",2),0,-2,1f,left=7)
+        column.place(library,top=9)
+        section("同步设置")
+        val options=box().apply{background=shape("#FFFFFF",18)}
+        column.place(options,top=10)
+        shots=toggle("shots"){enabled->
             if(enabled && checkSelfPermission(Manifest.permission.READ_MEDIA_IMAGES)!=PERMISSION_GRANTED){
                 shots.isChecked=false;askPhotos(2)
             }else settings.edit().putBoolean("shots",enabled).apply()
         }
-        albums=button("选择同步相册"){if(canReadImages())chooseAlbums() else askPhotos(4)}
-        label("仅发送连接后新保存的图片，不补发旧图。相册按目录单独勾选，不含子目录。")
-        label("发送文字",18)
-        button("发送当前剪贴板文字"){sendCurrent()}
-        button("添加「发送到电脑」到控制中心"){addTile()}
-        label("复制后点快捷按钮或通知里的「发送剪贴板」，无需 Shizuku。")
-        auto=option("自动发送复制的文字","auto"){enabled->
+        shots.contentDescription="自动发送新截图"
+        options.line(R.drawable.crop,"自动发送截图",hint("截图后在电脑粘贴"),shots){shots.performClick()}
+        albums=hint("")
+        options.line(R.drawable.photo,"同步相册",albums){
+            if(albums.isEnabled){if(canReadImages())chooseAlbums() else askPhotos(4)}
+        }
+        auto=toggle("auto"){enabled->
             if(!enabled)settings.edit().putBoolean("auto",false).apply()
             else runCatching{
                 if(!Shizuku.pingBinder()){auto.isChecked=false;toast("请先启动 Shizuku")}
@@ -139,19 +290,45 @@ class Home:Activity(){
                 else {auto.isChecked=false;Shizuku.requestPermission(19)}
             }.onFailure{auto.isChecked=false;toast("请检查 Shizuku")}
         }
-        label("自动读取需授权 Shizuku。复制的密码等隐私内容也可能被同步，敏感操作前请停止同步。")
-        label("电脑发来的图片",18)
-        button("分享最近收到的图片"){
-            val file=File(cacheDir,"received/"+settings.getString("latest",""))
-            if(!file.isFile)toast("暂无图片") else{
-                val uri=FileProvider.getUriForFile(this,"$packageName.images",file)
-                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply{
-                    type="image/png";putExtra(Intent.EXTRA_STREAM,uri);addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                },"分享图片"))
-            }
+        auto.contentDescription="自动发送复制的文字"
+        reader=hint("")
+        options.line(R.drawable.clipboard,"自动发送文字",reader,auto){auto.performClick()}
+        catchup=toggle("catchup"){enabled->
+            settings.edit().putBoolean("catchup",enabled).apply()
+            if(!enabled)Outbox.remove(this)
         }
-        label("同一 Wi-Fi 或手机热点下使用。停止同步后不会开机自动连接。")
+        catchup.contentDescription="离线图片待补传"
+        options.line(R.drawable.folder,"离线图片待补传",hint("仅记录已开启同步的目录，手动发送"),catchup){catchup.performClick()}
+        keep=toggle("keepHistory",true){enabled->settings.edit().putBoolean("keepHistory",enabled).apply()}
+        keep.contentDescription="保存同步历史"
+        options.line(R.drawable.devices,"保存同步历史",hint("最近 50 条收发内容保存在手机"),keep){keep.performClick()}
+        options.line(R.drawable.send_folder,"文件中转站",hint("离线排队，临时副本保留 24 小时")){
+            startActivity(Intent(this,Desk::class.java).putExtra("tab",3))
+        }
+        options.line(R.drawable.help_circle,"诊断与更新",hint("随贴 1.8   ·   查看连接、权限和版本")){diagnose()}
+        val codes=toggle("filterCodes",true){enabled->settings.edit().putBoolean("filterCodes",enabled).apply()}
+        options.line(R.drawable.clipboard,"跳过疑似验证码",hint("两端独立设置，无法识别所有敏感内容"),codes){codes.performClick()}
+        options.line(R.drawable.grid,"添加到控制中心",hint("复制后轻点「发送到电脑」")){addTile()}
+        column.place(hint("仅同步连接后的新图，不含子目录。为防止密码或私密图片被发送，敏感操作前请停止同步。").apply{pad(5,4)},top=8)
         Shizuku.addRequestPermissionResultListener(permission)
+    }
+    private fun diagnose(){
+        val net=getSystemService(android.net.ConnectivityManager::class.java)
+        val caps=net.getNetworkCapabilities(net.activeNetwork)
+        val wifi=caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)==true
+        val power=getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        val media=checkSelfPermission("android.permission.READ_MEDIA_IMAGES")==0
+        val pc=Sync.active?.version()?:"未连接"
+        val rows=listOf("手机 1.8   ·   电脑 $pc"+if(pc=="1.8" || pc=="未连接")"" else "，建议升级",
+            Sync.active?.status()?:"后台服务未运行，请开启同步",
+            if(wifi)"Wi-Fi 已连接" else "未连 Wi-Fi，使用热点时请让电脑加入手机热点",
+            if(power)"电池优化已豁免" else "系统仍可限制后台，断连时检查后台耗电设置",
+            if(media)"相册已授权" else "相册仅部分授权或未授权",
+            if(getSystemService(android.app.NotificationManager::class.java).areNotificationsEnabled())"通知已开启" else "通知未开启")
+        android.app.AlertDialog.Builder(this).setTitle("诊断与更新").setMessage(rows.joinToString("\n\n"))
+            .setNegativeButton("关闭",null).setNeutralButton("应用设置"){_,_->
+                startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:"+packageName)))
+            }.setPositiveButton("检查更新"){_,_->Updates.check(this)}.show()
     }
     private fun addTile(){
         val tip="可在控制中心点编辑，添加「发送到电脑」"
@@ -173,9 +350,9 @@ class Home:Activity(){
     private fun refreshAlbums(){
         val count=selectedAlbums().size
         albums.text=when{
-            count==0->"选择同步相册"
+            count==0->"选择自动发送的相册"
             !canReadImages()->"已选 $count 个相册 · 需照片权限"
-            else->"选择同步相册 · 已选 $count 个"
+            else->"已选 $count 个"
         }
     }
     private fun chooseAlbums(){
@@ -220,7 +397,8 @@ class Home:Activity(){
                     handler.postDelayed({if(!isFinishing && settings.contains("pin"))start()},600)
                 }
             }.setNeutralButton("解除配对"){_,_->
-                stop();settings.edit().clear().apply();auto.isChecked=false;shots.isChecked=false;refreshAlbums()
+                stop();Station.clear(this);settings.edit().clear().apply();ClipShelf.clear(this);FileLog.clear(this)
+                catchup.isChecked=false;keep.isChecked=true;auto.isChecked=false;shots.isChecked=false;refreshAlbums()
                 File(cacheDir,"received").listFiles()?.forEach{it.delete()}
             }.setNegativeButton("取消",null).show()
     }

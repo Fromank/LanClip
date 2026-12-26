@@ -17,14 +17,15 @@ object Probe {
         println("QR OK")
         Class.forName("android.content.IClipboard").methods.filter{it.name=="getPrimaryClipDescription" || it.name=="getPrimaryClip"}.forEach{println(it.toString())}
         println("Reader API resolved")
-        val latch=CountDownLatch(2)
+        val latch=CountDownLatch(4)
         lateinit var w:Wire
         w=Wire("10.0.2.2",fields[2],true,fields[3],{_,_->println("TLS paired")}){ data->
             if(data[0].toInt()==1)check(String(data,1,data.size-1)=="LanClip-integration")
             else check(BitmapFactory.decodeByteArray(data,1,data.size-1).width==2)
-            check(w.send(data))
+            check(w.deliver(data){ok->check(ok==true);println("ACK");latch.countDown()})
             println("Decoded and echoed "+data[0])
             latch.countDown()
+            true
         }
         w.connect()
         val ok=latch.await(16,TimeUnit.SECONDS)
@@ -34,4 +35,3 @@ object Probe {
         kotlin.system.exitProcess(if(ok)0 else 1)
     }
 }
-

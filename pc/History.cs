@@ -7,7 +7,7 @@ namespace LanClip;
 sealed record Clip(long Id, bool Star, string Source, string Time,byte[] Frame){
     public bool Picture=>Frame[0]==2;
     public string Text=>Picture?"截图":Encoding.UTF8.GetString(Frame,1,Frame.Length-1);
-    public static byte[]? Read(IDataObject obj){
+    public static byte[]? Read(IDataObject obj,bool filter=true){
         if(new[]{"ExcludeClipboardContentFromMonitorProcessing","Clipboard Viewer Ignore","application/x-kde-passwordManagerHint"}.Any(k=>obj.GetDataPresent(k,false)))return null;
         foreach(var k in new[]{"CanIncludeInClipboardHistory","CanUploadToCloudClipboard"}){
             if(!obj.GetDataPresent(k,false))continue;
@@ -25,7 +25,7 @@ sealed record Clip(long Id, bool Star, string Source, string Time,byte[] Frame){
             }
         }
         if(obj.GetData(DataFormats.UnicodeText,true) is not string text || string.IsNullOrEmpty(text))return null;
-        if(System.Text.RegularExpressions.Regex.IsMatch(text,@"^\s*\d{4,8}\s*$"))return null;
+        if(filter && Options.Code(text))return null;
         return Pack(1,Encoding.UTF8.GetBytes(text));
     }
     public static byte[] Pack(byte kind,byte[] payload){
@@ -46,16 +46,25 @@ sealed record Clip(long Id, bool Star, string Source, string Time,byte[] Frame){
 sealed class History:IDisposable{
     readonly SqliteConnection db;
     public readonly List<Clip> Items=new();
+    public readonly HashSet<long> Pending=new();
+    public void Mark(long id,bool pending){
+        if(pending){
+            Run("INSERT OR IGNORE INTO outbox(id) SELECT id FROM clips WHERE id=@id",id);
+            if(Items.Any(x=>x.Id==id))Pending.Add(id);
+        }else{Run("DELETE FROM outbox WHERE id=@id",id);Pending.Remove(id);}
+    }
+    public void ForgetPending(){Run("DELETE FROM outbox");Pending.Clear();}
     public History(){
         db=new SqliteConnection(new SqliteConnectionStringBuilder{DataSource=Path.Combine(Vault.Dir,"history.db"),Pooling=false}.ToString());
         db.Open();
         Run("PRAGMA secure_delete=ON; CREATE TABLE IF NOT EXISTS clips(id INTEGER PRIMARY KEY, star INTEGER DEFAULT 0, origin TEXT, created TEXT, payload BLOB)");
+        Run("CREATE TABLE IF NOT EXISTS outbox(id INTEGER PRIMARY KEY); CREATE TRIGGER IF NOT EXISTS drop_pending AFTER DELETE ON clips BEGIN DELETE FROM outbox WHERE id=old.id; END;");
         Trim();
         using var cmd=db.CreateCommand();
-        cmd.CommandText="SELECT * FROM clips ORDER BY id DESC";
+        cmd.CommandText="SELECT *,id IN (SELECT id FROM outbox) FROM clips ORDER BY id DESC";
         using var r=cmd.ExecuteReader();
         while(r.Read()){
-            try{Items.Add(new Clip(r.GetInt64(0),r.GetBoolean(1),r.GetString(2),r.GetString(3),Vault.Open((byte[])r[4])));}
+            try{if(r.GetBoolean(5))Pending.Add(r.GetInt64(0));Items.Add(new Clip(r.GetInt64(0),r.GetBoolean(1),r.GetString(2),r.GetString(3),Vault.Open((byte[])r[4])));}
             catch(CryptographicException){}
         }
     }
@@ -74,12 +83,13 @@ sealed class History:IDisposable{
     void Trim(){
         Run("DELETE FROM clips WHERE star=0 AND id NOT IN (SELECT id FROM clips WHERE star=0 ORDER BY id DESC LIMIT 50)");
         int count=0;Items.RemoveAll(c=>!c.Star && ++count>50);
+        Pending.RemoveWhere(id=>!Items.Any(c=>c.Id==id));
     }
     public void Toggle(Clip c){
         Run("UPDATE clips SET star=1-star WHERE id=@id",c.Id);
         Items[Items.IndexOf(c)]=c with{Star=!c.Star};Trim();
     }
-    public void Delete(Clip c){Run("DELETE FROM clips WHERE id=@id",c.Id);Items.Remove(c);}
-    public void Clear(){Run("DELETE FROM clips WHERE star=0");Items.RemoveAll(c=>!c.Star);}
+    public void Delete(Clip c){Run("DELETE FROM clips WHERE id=@id",c.Id);Items.Remove(c);Pending.Remove(c.Id);}
+    public void Clear(){Run("DELETE FROM clips WHERE star=0");Items.RemoveAll(c=>!c.Star);Pending.RemoveWhere(id=>!Items.Any(c=>c.Id==id));}
     public void Dispose()=>db.Dispose();
 }

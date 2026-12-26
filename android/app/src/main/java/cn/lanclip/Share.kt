@@ -27,21 +27,31 @@ class Share:Activity(){
             textSize=17f
             this.text=if(files.isNotEmpty())"将 "+files.size+" 个文件发到已配对电脑？" else "将文字发到电脑剪贴板？\n\n"+text.take(160)
         }
+        val offer=Button(this)
         val send=Button(this).apply{this.text="发送到电脑"}
         val cancel=Button(this).apply{this.text="取消";setOnClickListener{finish()}}
         send.setOnClickListener{
             val service=Sync.active
-            if(service?.ready()!=true){toast("请先在随贴中连接电脑");return@setOnClickListener}
+            if(service==null || files.isEmpty() && !service.ready()){toast("请先在随贴中连接电脑");return@setOnClickListener}
             if(files.isEmpty()){
                 toast(if(service.sendText(text))"文字已发出" else "文字未发出");finish()
             }else{
                 val error=service.sendFiles(files){msg->toast(msg);finish()}
                 if(error!=null){toast(error);return@setOnClickListener}
-                send.isEnabled=false;cancel.visibility=android.view.View.GONE
-                description.text="正在传输，请保持此窗口打开"
+                send.isEnabled=false;offer.isEnabled=false;cancel.visibility=android.view.View.GONE
+                description.text="正在准备副本，请保持此窗口打开"
             }
         }
-        panel.addView(description);panel.addView(send);panel.addView(cancel)
+        panel.addView(description);panel.addView(send)
+        if(files.isNotEmpty())panel.addView(offer.apply{
+            this.text="仅放入中转站 · 24 小时"
+            setOnClickListener{
+                if(Sync.active==null){toast("请先启动随贴");return@setOnClickListener}
+                isEnabled=false;send.isEnabled=false
+                Station.stage(this@Share,files,true){runOnUiThread{toast(it);finish()}}
+            }
+        })
+        panel.addView(cancel)
         setContentView(panel)
     }
 }

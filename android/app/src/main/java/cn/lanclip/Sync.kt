@@ -63,7 +63,7 @@ class Sync:Service(){
     @Volatile private var helper="手动发送"
     @Volatile private var receivedText:String?=null
     @Volatile private var reader:IReader?=null
-    private var firstRead=true
+    @Volatile private var firstRead=true
     private var lastTry=0L
     private var lastNotice=""
     private val network=object:ConnectivityManager.NetworkCallback(){
@@ -118,7 +118,7 @@ class Sync:Service(){
 
     private val args by lazy {
         Shizuku.UserServiceArgs(ComponentName(this,Reader::class.java))
-            .processNameSuffix("reader").daemon(false).debuggable(false).version(1)
+            .processNameSuffix("reader").daemon(false).debuggable(false).version(2)
     }
     private val binding=object:ServiceConnection{
         override fun onServiceConnected(n:ComponentName,b:IBinder){
@@ -172,16 +172,22 @@ class Sync:Service(){
             .addAction(Notification.Action.Builder(null,"发送剪贴板",open(Quick::class.java)).build()).build()
     }
     private fun checkReader(now:Long){
-        helper="文字手动发送"
         if(!settings.getBoolean("auto",false) || !wire.ready){
+            helper="文字手动发送"
             if(bound)detach()
             firstRead=true
             return
         }
         runCatching{
-            if(!Shizuku.pingBinder() || Shizuku.checkSelfPermission()!=PERMISSION_GRANTED){
-                helper="Shizuku 不可用 · 可手动发送"
-                reader=null;return
+            if(!Shizuku.pingBinder()){
+                if(bound)detach()
+                helper="Shizuku 未启动 · 可手动发送"
+                return
+            }
+            if(Shizuku.checkSelfPermission()!=PERMISSION_GRANTED){
+                if(bound)detach()
+                helper="请在 Shizuku 授权随贴"
+                return
             }
             val r=reader
             if(r==null){
@@ -191,7 +197,7 @@ class Sync:Service(){
                 helper="正在连接 Shizuku";return
             }
             val text=r.readText()
-            if(text=="\u0000ERROR"){helper="读取受限 · 请手动发送";return}
+            if(text=="\u0000ERROR"){firstRead=false;helper="读取失败 · 请重新复制或手动发送";return}
             helper="文字自动同步已开启"
             if(firstRead){firstRead=false;return}
             if(text.isNotEmpty() && text!=receivedText && !getSystemService(KeyguardManager::class.java).isDeviceLocked){

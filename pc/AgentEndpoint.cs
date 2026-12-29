@@ -82,7 +82,7 @@ sealed class AgentEndpoint(Link link,Station station,Dispatcher dispatcher,strin
         if(request.ValueKind!=JsonValueKind.Object)return Error("请求格式错误");
         string Field(string key)=>request.TryGetProperty(key,out var prop) && prop.ValueKind==JsonValueKind.String?prop.GetString()!:"";
         var method=Field("op");
-        if(method=="status")return new{ok=true,version="1.8.1",paired=link.Paired,connected=link.Connected,
+        if(method=="status")return new{ok=true,version=typeof(MainWindow).Assembly.GetName().Version!.ToString(3),paired=link.Paired,connected=link.Connected,
             paused=link.Paused,canSend=link.Connected && link.Files!=null && !link.Paused,
             queued=station.Jobs.Count,active=station.Current!=null};
         if(!Guid.TryParseExact(Field("id"),"D",out var id) || id==Guid.Empty)return Error("需要有效的任务 ID");

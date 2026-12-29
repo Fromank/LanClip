@@ -109,7 +109,7 @@ internal class Wire(@Volatile private var address:String, private val pin:String
         busy=true
         val target=address
         val request=Request.Builder().url("wss://lanclip.local:39451/clip")
-            .header("X-Station","1").header("X-Version","1.8").header("X-Receipts","1").header("X-Files","1").header("X-Token",token).header("X-Pair",if(pairing)"1" else "0").build()
+            .header("X-Station","1").header("X-Version","1.8.2").header("X-Receipts","1").header("X-Files","1").header("X-Token",token).header("X-Pair",if(pairing)"1" else "0").build()
         val dial=client.newBuilder().dns(object:Dns{override fun lookup(hostname:String):List<InetAddress>{
             if(hostname!="lanclip.local" || !local(target))throw UnknownHostException()
             return listOf(InetAddress.getByName(target))

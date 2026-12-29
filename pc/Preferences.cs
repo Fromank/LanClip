@@ -89,7 +89,7 @@ public partial class MainWindow{
         }
         Label("连接与版本",true);
         var addr=string.Join("、",Link.Addresses().Select(x=>x.Address.ToString()));
-        Label("电脑 1.8.1   ·   手机 "+(link.Connected?link.PeerVersion+(link.PeerVersion=="1.8"?"":"，建议同步升级"):"未连接")+
+        Label("电脑 1.8.2   ·   手机 "+(link.Connected?link.PeerVersion+(link.PeerVersion=="1.8.2"?"":"，建议同步升级"):"未连接")+
             "\n"+(online?"正在监听 39451":"监听失败")+"   ·   "+(addr.Length==0?"请连接 Wi-Fi 或热点":addr)+"\n本地 OCR   "+Vision.Languages);
         var actions=new WrapPanel();panel.Children.Add(actions);
         actions.Children.Add(ToolButton("检查更新",()=>CheckUpdate(win)));
@@ -97,6 +97,11 @@ public partial class MainWindow{
             DoPause(this,new());if(link.Paused)resumeAt=DateTime.UtcNow.AddMinutes(10);win.Close();
         }));
         var updates=Check("启动时检查 GitHub 更新，仅在确认后下载",options.Updates);
+        var device=usb.Current;
+        var wake=Check("USB 连接时自动启动 Shizuku",device?.Enabled==true);
+        wake.IsEnabled=link.Paired;
+        Label(device==null?"首次启用请只连接已配对的手机，保存时选择电脑上的 adb.exe。":
+            (device.Enabled?usb.Status:"已关闭 USB 启动")+"。仅对已绑定的 USB 手机生效。");
         Label("剪贴板与隐私",true);
         var sync=Check("自动将新复制的内容发送到手机",options.Sync);
         var filter=Check("跳过疑似验证码，不记录也不发送",options.Filter);
@@ -113,11 +118,31 @@ public partial class MainWindow{
         }
         var result=Label("");
         var footer=new WrapPanel();panel.Children.Add(footer);
-        footer.Children.Add(ToolButton("保存设置",()=>{
+        footer.Children.Add(ToolButton("保存设置",async ()=>{
             try{
                 var keys=fields.Select(f=>f.Text.Trim()).ToArray();
                 var bindings=keys.Where(k=>k!="").Select(ParseKey).ToArray();
                 if(bindings.Distinct().Count()!=bindings.Length)throw new FormatException();
+                if(wake.IsChecked==true && device==null){
+                    var dialog=new Microsoft.Win32.OpenFileDialog{Title="选择 Android SDK 中的 adb.exe",Filter="Android Debug Bridge|adb.exe"};
+                    if(dialog.ShowDialog(win)!=true)return;
+                    var peer=link.PeerId;
+                    if(!link.Connected || peer.Length==0){result.Text="请先连接已配对的手机";return;}
+                    if(!UsbBinding.LocalAdb(dialog.FileName)){result.Text="请选择本机的 adb.exe";return;}
+                    win.IsEnabled=false;
+                    string serial;
+                    try{serial=await UsbShizuku.Run(dialog.FileName,CancellationToken.None,"-d","get-serialno");}
+                    catch{result.Text="未能启动 adb.exe";return;}
+                    finally{win.IsEnabled=true;}
+                    var target=new UsbBinding(dialog.FileName,serial,peer);
+                    if(!target.Valid || peer!=link.PeerId){result.Text="请只连接一台手机并允许 USB 调试";return;}
+                    if(MessageBox.Show(win,$"仅允许 USB 设备 {serial} 自动启动 Shizuku？","确认手机",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+                    usb.Configure(target);
+                    device=target;
+                }else if(device!=null && wake.IsChecked!=device.Enabled){
+                    usb.Configure(device with {Enabled=wake.IsChecked==true});
+                    device=usb.Current;
+                }
                 options=new Options{Keys=keys,Skip=skip.Text.Trim(),Sync=sync.IsChecked==true,Filter=filter.IsChecked==true,
                     Index=index.IsChecked==true,Updates=updates.IsChecked==true};
                 Vault.Save("settings.dat",JsonSerializer.SerializeToUtf8Bytes(options));

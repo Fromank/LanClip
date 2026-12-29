@@ -23,6 +23,7 @@ public partial class MainWindow:Window
     const string RunKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
     readonly History history=new();
     readonly Link link;
+    readonly UsbShizuku usb;
     readonly Forms.NotifyIcon tray=new(){Text="随贴 · 双击打开"};
     readonly DispatcherTimer tick=new(){Interval=TimeSpan.FromSeconds(1)};
     int tab;
@@ -45,6 +46,11 @@ public partial class MainWindow:Window
             var app=new Application();
             var win=new MainWindow();
             using var agent=new AgentEndpoint(win.link,win.station,win.Dispatcher);
+            using var monitor=win.usb;
+            int bind=Array.IndexOf(args,"--bind-shizuku");
+            if(bind>=0 && bind+2<args.Length && win.link.Paired)
+                monitor.Configure(new UsbBinding(args[bind+1],args[bind+2],win.link.PeerId));
+            monitor.Start();
             agent.Start();
             app.MainWindow=win;win.Show();if(args.Contains("--tray"))win.Hide();
             var activation=ThreadPool.RegisterWaitForSingleObject(reveal,(_,_)=>{
@@ -54,7 +60,7 @@ public partial class MainWindow:Window
         }catch(Exception e){MessageBox.Show(e.Message,"随贴未能启动");return 1;}
     }
     public MainWindow(bool preview=false){
-        link=new Link(preview);station=new Station(link);
+        link=new Link(preview);station=new Station(link);usb=new UsbShizuku(link);
         link.Station=bytes=>Dispatcher.InvokeAsync(()=>station.Receive(bytes));
         InitializeComponent();
         Tabs.SizeChanged+=(_,_)=>PositionIndicator(false);

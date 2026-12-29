@@ -190,7 +190,7 @@ sealed class Link
         try{
             await ws.SendAsync(Encoding.ASCII.GetBytes("OK|"+Convert.ToBase64String(current)),WebSocketMessageType.Text,true,ctx.RequestAborted);
             if(ack)await ws.SendAsync("RECEIPTS1"u8.ToArray(),WebSocketMessageType.Text,true,ctx.RequestAborted);
-            if(modern)await ws.SendAsync("STATION1|1.8"u8.ToArray(),WebSocketMessageType.Text,true,ctx.RequestAborted);
+            if(modern)await ws.SendAsync("STATION1|1.8.2"u8.ToArray(),WebSocketMessageType.Text,true,ctx.RequestAborted);
             if(files!=null)await ws.SendAsync(Encoding.ASCII.GetBytes("FILES1"),WebSocketMessageType.Text,true,ctx.RequestAborted);
             lock(gate){
                 if(paused || secret!=current)return;

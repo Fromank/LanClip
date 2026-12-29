@@ -21,6 +21,32 @@ static class Checks {
         bitmap.Render(scene);
         return Clip.Encode(bitmap);
     }
+    static async Task UsbCheck(){
+        var item=new UsbBinding(@"C:\platform-tools\adb.exe","testphone",new string('F',64));
+        item.Save();
+        if(UsbBinding.Load()!=item || (item with{Serial="127.0.0.1:5555"}).Valid ||
+            UsbBinding.LocalAdb(@"\\network\share\adb.exe"))throw new Exception("USB binding");
+        int calls=0;
+        string serial="other",reply="running";
+        Task<string> Fake(string[] cmd){
+            calls++;
+            if(cmd is ["-d","get-serialno"])return Task.FromResult(serial);
+            if(cmd is ["-s","testphone","shell",var sh] && sh.Contains("pidof shizuku_server") && sh.Contains("libshizuku.so"))
+                return Task.FromResult(reply);
+            throw new Exception("Unexpected ADB command");
+        }
+        await UsbShizuku.Probe(item with{Enabled=false},()=>true,Fake);
+        await UsbShizuku.Probe(item,()=>false,Fake);
+        if(calls!=0)throw new Exception("Paused USB");
+        await UsbShizuku.Probe(item,()=>true,Fake);
+        if(calls!=1)throw new Exception("Wrong device");
+        serial=item.Serial;
+        await UsbShizuku.Probe(item,()=>calls==1,Fake);
+        if(calls!=2)throw new Exception("USB cancelled");
+        if(await UsbShizuku.Probe(item,()=>true,Fake)!="Shizuku 已在运行")throw new Exception("USB live");
+        reply="started";
+        if(await UsbShizuku.Probe(item,()=>true,Fake)!="已通过 USB 启动 Shizuku")throw new Exception("USB launch");
+    }
     public static int Run(string[] args){
         Vault.Dir=Path.Combine(Path.GetTempPath(),"LanClip-"+Guid.NewGuid());
         Directory.CreateDirectory(Vault.Dir);
@@ -31,6 +57,8 @@ static class Checks {
                 AgentChecks.Run(Guid.ParseExact(args[3],"N"),log,Log);
                 return 0;
             }
+            UsbCheck().GetAwaiter().GetResult();
+            Log("USB device binding, pause, mismatch, start and active service PASS");
             using(var h=new History()){
                 for(int i=0;i<55;i++){h.Add(Clip.Pack(1,Encoding.UTF8.GetBytes("你好"+i)),"电脑");if(i==0)h.Toggle(h.Items[0]);}
                 if(h.Items.Count!=51||h.Items[49].Text!="你好5")throw new Exception("trim");

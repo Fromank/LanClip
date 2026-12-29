@@ -80,7 +80,7 @@ async function rpc(line){
     case "initialize":{
       const versions=["2025-11-25","2025-06-18","2025-03-26","2024-11-05"];
       return reply({protocolVersion:versions.includes(params.protocolVersion)?params.protocolVersion:versions[0],
-        capabilities:{tools:{}},serverInfo:{name:"lanclip",version:"1.8.1"}});
+        capabilities:{tools:{}},serverInfo:{name:"lanclip",version:"1.8.2"}});
     }
     case "ping":return reply({});
     case "tools/list":return reply({tools});

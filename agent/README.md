@@ -4,10 +4,10 @@
 
 ## 从发布包安装
 
-在电脑端完成配对后，从 [1.8.1 发布页](https://github.com/Fromank/LanClip/releases/tag/v1.8.1) 下载 `lanclip-local-agent-1.8.1.tgz`。在下载目录打开 PowerShell，运行以下命令。
+在电脑端完成配对后，从 [1.8.2 发布页](https://github.com/Fromank/LanClip/releases/tag/v1.8.2) 下载 `lanclip-local-agent-1.8.2.tgz`。在下载目录打开 PowerShell，运行以下命令。
 
 ```powershell
-npm install --global --offline --ignore-scripts --no-audit --no-fund ./lanclip-local-agent-1.8.1.tgz
+npm install --global --offline --ignore-scripts --no-audit --no-fund ./lanclip-local-agent-1.8.2.tgz
 lanclip status
 ```
 

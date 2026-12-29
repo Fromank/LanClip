@@ -6,8 +6,8 @@ android {
         applicationId="cn.lanclip"
         minSdk=33
         targetSdk=36
-        versionCode=8
-        versionName="1.8"
+        versionCode=9
+        versionName="1.8.2"
     }
     sourceSets.getByName("main").assets.srcDir("../public")
     compileOptions {

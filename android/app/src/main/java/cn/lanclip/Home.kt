@@ -305,7 +305,7 @@ class Home:Activity(){
         options.line(R.drawable.send_folder,"文件中转站",hint("离线排队，临时副本保留 24 小时")){
             startActivity(Intent(this,Desk::class.java).putExtra("tab",3))
         }
-        options.line(R.drawable.help_circle,"诊断与更新",hint("随贴 1.8   ·   查看连接、权限和版本")){diagnose()}
+        options.line(R.drawable.help_circle,"诊断与更新",hint("随贴 1.8.2   ·   查看连接、权限和版本")){diagnose()}
         val codes=toggle("filterCodes",true){enabled->settings.edit().putBoolean("filterCodes",enabled).apply()}
         options.line(R.drawable.clipboard,"跳过疑似验证码",hint("两端独立设置，无法识别所有敏感内容"),codes){codes.performClick()}
         options.line(R.drawable.grid,"添加到控制中心",hint("复制后轻点「发送到电脑」")){addTile()}
@@ -319,7 +319,7 @@ class Home:Activity(){
         val power=getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         val media=checkSelfPermission("android.permission.READ_MEDIA_IMAGES")==0
         val pc=Sync.active?.version()?:"未连接"
-        val rows=listOf("手机 1.8   ·   电脑 $pc"+if(pc=="1.8" || pc=="未连接")"" else "，建议升级",
+        val rows=listOf("手机 1.8.2   ·   电脑 $pc"+if(pc=="1.8" || pc.startsWith("1.8.") || pc=="未连接")"" else "，建议升级",
             Sync.active?.status()?:"后台服务未运行，请开启同步",
             if(wifi)"Wi-Fi 已连接" else "未连 Wi-Fi，使用热点时请让电脑加入手机热点",
             if(power)"电池优化已豁免" else "系统仍可限制后台，断连时检查后台耗电设置",

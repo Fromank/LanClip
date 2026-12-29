@@ -1,25 +1,23 @@
 ![随贴 LanClip · Windows 与 Android 局域网互传](docs/assets/lanclip.svg)
 
-<h2 align="center">随贴 · 手机截个图，电脑直接粘贴</h2>
+<h2 align="center">随贴 · 手机截图，电脑粘贴</h2>
 
 <p align="center">文字、图片和文件在配对设备间直传。连同一个 Wi-Fi，或让电脑连上手机热点。</p>
 
 <p align="center">
   <a href="https://github.com/Fromank/LanClip/releases/latest/download/LanClip.exe"><img src="docs/assets/get-windows.svg" alt="下载 Windows x64 免安装版" width="205"></a>
-  &nbsp;
   <a href="https://github.com/Fromank/LanClip/releases/latest/download/LanClip.apk"><img src="docs/assets/get-android.svg" alt="下载 Android 安装包" width="205"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/Fromank/LanClip/releases/latest">版本与校验值</a> ·
+  <a href="https://github.com/Fromank/LanClip/releases/latest">发布记录</a> ·
   <a href="out/使用说明.md">使用说明</a> ·
-  <a href="agent/README.md">MCP 与命令行</a> ·
-  <a href="docs/development.md">自己构建</a>
+  <a href="agent/README.md">MCP / CLI</a> ·
+  <a href="docs/development.md">构建</a>
 </p>
 
 <p align="center">
   <img src="docs/assets/windows.png" alt="Windows 端的剪贴板历史与发送入口" width="52%">
-  &nbsp;
   <img src="docs/assets/android.png" alt="Android 端的剪贴板记录与收藏" width="41%">
 </p>
 

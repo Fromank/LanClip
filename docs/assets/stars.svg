@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="213" viewBox="0 0 960 213" role="img" aria-label="LanClip · 2026-12-15 建仓，12-16 收到首个 Star，12-30 共 1 Star">
+<defs><linearGradient id="area" x2="0" y2="1"><stop stop-color="#718aff" stop-opacity=".32"/><stop offset="1" stop-color="#718aff" stop-opacity=".01"/></linearGradient></defs>
+<style>
+text{font:500 21px "Segoe UI",Arial,sans-serif;fill:#496086}
+.head{font-weight:700;fill:#263b67}.marker{fill:#536bdd}.grid{stroke:#d8e0f5;stroke-width:2}
+@media(prefers-color-scheme:dark){text{fill:#a5b8dc}.head{fill:#e4ebff}.marker{fill:#95a5ff}.grid{stroke:#364461}}
+</style>
+<path class="grid" d="M52 155H910M52 62H910" stroke-dasharray="5 6"/>
+<text x="20" y="162">0</text><text x="20" y="69">1</text>
+<path fill="url(#area)" d="M109 155V62H910V155Z"/>
+<path d="M52 155h57V62H910" fill="none" stroke="#7488f6" stroke-width="4" stroke-linejoin="round"/>
+<path fill="#ffad55" d="M109 44l5 12 14 1-11 9 4 13-12-7-12 7 4-13-11-9 14-1z"/>
+<text x="108" y="28" class="head" text-anchor="middle">12.16 · Star</text>
+<g class="marker"><circle cx="52" cy="155" r="6"/><circle cx="681" cy="62" r="7"/><circle cx="853" cy="62" r="7"/><circle cx="910" cy="62" r="7"/></g>
+<path class="grid" d="M681 74v28m172-28v28m57-66v14"/>
+<text x="681" y="128" class="head" text-anchor="middle">1.8.0</text>
+<text x="853" y="128" class="head" text-anchor="middle">1.8.1</text>
+<text x="910" y="28" class="head" text-anchor="middle">1.8.2</text>
+<text x="52" y="190">12.15</text><text x="338" y="190" text-anchor="middle">12.20</text>
+<text x="681" y="190" text-anchor="middle">12.26</text><text x="910" y="190" text-anchor="end">12.30</text>
+</svg>

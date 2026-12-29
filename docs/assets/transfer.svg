@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1200" height="508" viewBox="0 0 1200 508" role="img" aria-label="示意动画，手机截图经局域网传到 Windows，按 Ctrl + V 粘贴到笔记中">
+<defs>
+  <linearGradient id="bg" x2="1" y2=".5"><stop stop-color="#1c3169"/><stop offset=".58" stop-color="#5556a1"/><stop offset="1" stop-color="#e39196"/></linearGradient>
+  <radialGradient id="sun"><stop stop-color="#ffd39c"/><stop offset="1" stop-color="#f69894" stop-opacity="0"/></radialGradient>
+  <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#4151a6"/><stop offset=".28" stop-color="#d284ac"/><stop offset=".48" stop-color="#ffba8f"/><stop offset="1" stop-color="#ffecc1"/></linearGradient>
+  <linearGradient id="water" x2="0" y2="1"><stop stop-color="#ffd2ab"/><stop offset=".3" stop-color="#8985c8"/><stop offset="1" stop-color="#354783"/></linearGradient>
+  <linearGradient id="metal"><stop stop-color="#8187a6"/><stop offset=".07" stop-color="#eef0ff"/><stop offset=".5" stop-color="#adb3d1"/><stop offset=".88" stop-color="#e4e7f8"/><stop offset="1" stop-color="#898fac"/></linearGradient>
+  <clipPath id="crop"><rect width="1200" height="508" rx="32"/></clipPath>
+  <clipPath id="screen"><rect width="184" height="368" rx="26"/></clipPath>
+  <filter id="blur" x="-35%" y="-100%" width="170%" height="300%"><feGaussianBlur stdDeviation="15"/></filter>
+  <path id="pine" d="M0 0l-9 26 4-2-11 21 6-2-11 21 18-3v12h6V61l18 3-11-21 6 2L5 24l4 2Z"/>
+  <g id="shot">
+    <path fill="url(#sky)" d="M0 0h184v368H0z"/>
+    <circle cx="116" cy="151" r="32" fill="#fff1c4"/>
+    <path fill="#ffead7" opacity=".68" d="M0 112l75-4 40 3-63 2zm95-25 59-4 30 2v2zM1 142l45-5 26 3z"/>
+    <path stroke="#443d79" fill="none" stroke-width="1.7" stroke-linecap="round" d="M29 87q6-1 9 4 4-6 10-5m5 11q4-1 6 3 2-4 6-4M76 68q5-1 7 3 4-5 8-4"/>
+    <path fill="#aa74a0" d="M0 143l27 12 25-11 31 21 15-3 27 14 26-22 33-5v91H0z"/>
+    <path fill="#7664a5" d="M0 162l26-5 31 17 13-3 26 16 26 3 36-20 26-21v91H0z"/>
+    <path fill="#424988" d="M0 172l26 10 10-2 38 22 23 4 19-3 68-33v74H0z"/>
+    <path fill="url(#water)" d="M0 213h184v155H0z"/>
+    <path fill="none" stroke="#ffecd1" stroke-linecap="round" opacity=".84" stroke-width="2.3" d="M89 215h37m-31 5h19m-8 6h24m-30 4h12m-7 6h20m-18 6h6m-13 7h12m-9 10h7m-12 10h17m-14 7h4m-58-36h22m-12 8h22m50 12h32"/>
+    <g fill="#29386c"><path d="M0 193l93 36H0zm184-9-50 43h50z"/>
+    <use xlink:href="#pine" transform="translate(22 174) scale(.6)"/><use xlink:href="#pine" transform="translate(42 192) scale(.4)"/><use xlink:href="#pine" transform="translate(173 161) scale(.7)"/></g>
+    <path d="M0 293q47 5 84 28l100-51v98H0z" fill="#25345e"/>
+    <g fill="#121e47"><use xlink:href="#pine" transform="translate(14 189) scale(2.1)"/><use xlink:href="#pine" transform="translate(52 258)"/><use xlink:href="#pine" transform="translate(175 211) scale(1.9)"/><use xlink:href="#pine" transform="translate(145 261) scale(1.1)"/>
+    <path d="M0 294l61 16 58 27 65-46v77H0z"/></g>
+    <g transform="translate(85 267)"><path fill="#f6b778" d="M0 0h28l-6 5H6z"/><path d="M14-25V0" stroke="#593853" stroke-width="1.6"/><path fill="#fff4dc" d="M16-24l10 21H16zM12-18L2-3h10Z"/></g>
+    <text x="92" y="50" font-size="25" letter-spacing="4" font-weight="700" fill="white" text-anchor="middle">DUSK</text>
+  </g>
+</defs>
+<style>
+  text{font-family:"Segoe UI","Microsoft YaHei",sans-serif}
+  .paper{fill:#f8faff}.bar{fill:#e5ebfb}.ink{fill:#213362}.hint{fill:#b5bfe3}.key{fill:#fff;stroke:#bfc8e8}.small{fill:#53679a}
+  @media(prefers-color-scheme:dark){.paper{fill:#192137}.bar{fill:#272f48}.ink{fill:#edf1ff}.hint{fill:#424e71}.key{fill:#333f62;stroke:#6679a5}.small{fill:#b3c5f5}}
+  .flash,.pressed,.scan{opacity:0}
+  @media(prefers-reduced-motion:no-preference){
+    .flash{animation:flash 8s infinite}
+    .plane{animation:send 8s cubic-bezier(.25,.68,.37,1) infinite}
+    .pressed{animation:press 8s infinite}
+    .paste{animation:paste 8s ease-out infinite;transform-origin:963px 240px}
+    .scan{animation:scan 8s ease-in-out infinite}
+    @keyframes flash{0%,10%,18%,100%{opacity:0}12%{opacity:.86}}
+    @keyframes send{0%,5%{opacity:1;transform:none}11%,14%{opacity:0;transform:translate(-83px,21px) scale(.6)}24%,38%{opacity:1;transform:translate(0,0)}50%,86%{opacity:0;transform:translate(107px,-31px) scale(.7)}93%,100%{opacity:1;transform:translate(0,0)}}
+    @keyframes press{0%,50%,67%,100%{opacity:0}54%,61%{opacity:1}}
+    @keyframes paste{0%,5%,60%,100%{opacity:1;transform:none}10%,52%{opacity:0;transform:translateY(7px) scale(.965)}}
+    @keyframes scan{0%,10%,22%,100%{opacity:0}13%,19%{opacity:1}}
+  }
+</style>
+<g clip-path="url(#crop)">
+<path fill="url(#bg)" d="M0 0h1200v508H0z"/>
+<circle cx="914" cy="213" r="630" fill="url(#sun)"/>
+<path fill="#c38bb7" opacity=".52" d="M0 286l155-46 108 87 77-22 101 57 336-116 107 13 176-76 140 40v285H0z"/>
+<path fill="#47599f" opacity=".75" d="M0 269l156 60 132 45 100-32 107 32 288-31 274-37 143-48v250H0z"/>
+<path fill="#1d3269" d="M0 310l305 113 114 7 351-42 252 15 178-59v164H0z"/>
+<path fill="#11234d" d="M0 393q220 96 530 73t670-66v108H0z"/>
+<g fill="#fff" opacity=".76"><circle cx="49" cy="116" r="2"/><circle cx="64" cy="254" r="1.5"/><circle cx="331" cy="59" r="2"/><circle cx="457" cy="117" r="1"/><circle cx="400" cy="82" r="1.3"/><circle cx="818" cy="32" r="1.4"/><path d="M364 135l2 7 7 2-7 2-2 7-2-7-7-2 7-2zM1149 98l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/></g>
+<g filter="url(#blur)" fill="#060e2a" opacity=".73"><ellipse cx="204" cy="453" rx="119" ry="16"/><ellipse cx="788" cy="443" rx="354" ry="16"/></g>
+<rect x="97" y="49" width="208" height="395" rx="39" fill="#0b1329" stroke="url(#metal)" stroke-width="4"/>
+<g transform="translate(109 62)" clip-path="url(#screen)"><use xlink:href="#shot"/><circle cx="92" cy="10" r="5" fill="#0c1220"/><path stroke="#fff" stroke-width="3" stroke-linecap="round" d="M66 358h52"/><rect class="flash" width="184" height="368" fill="#fff"/></g>
+<path class="scan" d="M80 84V34h50m140 0h50v50M80 404v50h50m140 0h50v-50" fill="none" stroke="white" stroke-width="4"/>
+<path d="M324 270q86-4 136-43" stroke="white" stroke-dasharray="6 11" stroke-width="3" fill="none" opacity=".6"/>
+<g transform="translate(391 239)"><g class="plane"><path fill="white" d="M-44-4L44-29 16 31-8 12-21 21l3-17z"/><path fill="#a0b7fc" d="M-18 4L44-29-12 8l-9 13z"/><path fill="#5565b4" d="M-21 21l9-13 7 6z"/><path fill="#e1ebff" d="M-12 8l56-37-28 60z"/></g></g>
+<rect x="474" y="56" width="634" height="371" rx="18" fill="#0c1224" stroke="url(#metal)" stroke-width="3"/>
+<rect class="paper" x="487" y="69" width="608" height="345" rx="6"/>
+<path class="bar" d="M487 74q0-5 5-5h598q5 0 5 5v37H487z"/>
+<path fill="#516fee" d="M509 80h18v21h-18z"/><path stroke="white" stroke-width="2" d="M513 86h10m-10 5h10m-10 4h6"/>
+<text class="small" x="537" y="97" font-weight="600" font-size="19">Notes</text>
+<path class="small" stroke="currentColor" style="color:#8092bd" d="M976 90h13m32-5h10v10h-10zM1062 84l12 12m0-12-12 12" fill="none" stroke-width="2"/>
+<text x="547" y="185" class="ink" font-weight="700" font-size="35">旅行手记</text>
+<path class="hint" d="M549 212h213v8H549zm0 23h168v8H549zm0 23h183v8H549z"/>
+<rect x="875" y="126" width="134" height="271" rx="11" class="bar"/>
+<g class="paste"><g transform="translate(875 127) scale(.73)" clip-path="url(#screen)"><use xlink:href="#shot"/></g></g>
+<g transform="translate(548 304)">
+<rect width="102" height="56" rx="11" class="key" stroke-width="2"/><rect x="143" width="63" height="56" rx="11" class="key" stroke-width="2"/>
+<g class="ink" font-size="28" text-anchor="middle" font-weight="600"><text x="51" y="38">Ctrl</text><text x="122" y="38">+</text><text x="175" y="38">V</text></g>
+<g class="pressed" fill="#4f67ea"><rect width="102" height="56" rx="11"/><rect x="143" width="63" height="56" rx="11"/><g fill="white" font-size="28" text-anchor="middle" font-weight="600"><text x="51" y="38">Ctrl</text><text x="175" y="38">V</text></g></g></g>
+<path fill="url(#metal)" d="M427 422h728v5q-2 17-35 17H462q-31 0-35-17z"/><path fill="#7784a6" d="M732 422h118l-9 8H741z"/>
+</g></svg>

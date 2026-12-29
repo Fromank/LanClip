@@ -27,6 +27,10 @@ static class Checks {
         string log=Path.GetFullPath(args[2]);
         void Log(string msg)=>File.AppendAllText(log,msg+"\n");
         try{
+            if(args.Length==4 && args[1]=="--agent"){
+                AgentChecks.Run(Guid.ParseExact(args[3],"N"),log,Log);
+                return 0;
+            }
             using(var h=new History()){
                 for(int i=0;i<55;i++){h.Add(Clip.Pack(1,Encoding.UTF8.GetBytes("你好"+i)),"电脑");if(i==0)h.Toggle(h.Items[0]);}
                 if(h.Items.Count!=51||h.Items[49].Text!="你好5")throw new Exception("trim");

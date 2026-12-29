@@ -89,7 +89,7 @@ public partial class MainWindow{
         }
         Label("连接与版本",true);
         var addr=string.Join("、",Link.Addresses().Select(x=>x.Address.ToString()));
-        Label("电脑 1.8   ·   手机 "+(link.Connected?link.PeerVersion+(link.PeerVersion=="1.8"?"":"，建议同步升级"):"未连接")+
+        Label("电脑 1.8.1   ·   手机 "+(link.Connected?link.PeerVersion+(link.PeerVersion=="1.8"?"":"，建议同步升级"):"未连接")+
             "\n"+(online?"正在监听 39451":"监听失败")+"   ·   "+(addr.Length==0?"请连接 Wi-Fi 或热点":addr)+"\n本地 OCR   "+Vision.Languages);
         var actions=new WrapPanel();panel.Children.Add(actions);
         actions.Children.Add(ToolButton("检查更新",()=>CheckUpdate(win)));

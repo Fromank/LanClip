@@ -25,22 +25,24 @@ sealed class Station {
                 try{File.Delete(file);}catch(IOException){}
     }
     void Save(){Vault.Save("station.dat",JsonSerializer.SerializeToUtf8Bytes(jobs));broadcast=default;}
-    public async Task Stage(string source,bool offer){
+    public async Task Stage(string source,bool offer,Guid? ticket=null){
         var peer=link.PeerId;
         if(peer.Length==0)throw new IOException("请先配对");
         var file=new FileInfo(source);
-        var item=new Parcel(Guid.NewGuid(),file.Name,file.Length,DateTime.UtcNow.AddDays(1),peer,offer);
+        var item=new Parcel(ticket??Guid.NewGuid(),file.Name,file.Length,DateTime.UtcNow.AddDays(1),peer,offer);
         if(item.Size>Limit)throw new IOException("单个文件不能超过 8 GiB");
+        bool created=false;
         try{
             await Task.Run(()=>{
                 using var input=File.OpenRead(source);
                 using var output=new FileStream(item.Local(),FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                created=true;
                 input.CopyTo(output);
                 if(output.Length!=item.Size)throw new IOException("源文件大小已改变");
             });
-            if(peer!=link.PeerId || jobs.Count>=50)throw new IOException("配对已变化或队列已满");
+            if(peer!=link.PeerId || jobs.Count>=50 || ticket!=null && link.Paused)throw new IOException("配对状态已变化、已暂停或队列已满");
             jobs.Add(item);Save();
-        }catch{jobs.Remove(item);File.Delete(item.Local());throw;}
+        }catch{jobs.Remove(item);if(created)File.Delete(item.Local());throw;}
     }
     public void Forget(){Remote=[];foreach(var j in jobs.ToArray())Remove(j.Id);}
     public void Remove(Guid id){

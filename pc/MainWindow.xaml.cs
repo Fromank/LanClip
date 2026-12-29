@@ -44,6 +44,8 @@ public partial class MainWindow:Window
             Directory.CreateDirectory(Vault.Dir);
             var app=new Application();
             var win=new MainWindow();
+            using var agent=new AgentEndpoint(win.link,win.station,win.Dispatcher);
+            agent.Start();
             app.MainWindow=win;win.Show();if(args.Contains("--tray"))win.Hide();
             var activation=ThreadPool.RegisterWaitForSingleObject(reveal,(_,_)=>{
                 win.Dispatcher.InvokeAsync(()=>{if(!win.quitting && win.IsEnabled)win.Reveal();});

@@ -1,0 +1,10 @@
+{
+  "name": "lanclip-local-agent",
+  "version": "1.8.1",
+  "description": "Local MCP and command-line bridge to the LanClip desktop app",
+  "private": true,
+  "type": "module",
+  "bin": { "lanclip": "./lanclip.mjs" },
+  "engines": { "node": ">=20" },
+  "files": ["lanclip.mjs", "README.md"]
+}

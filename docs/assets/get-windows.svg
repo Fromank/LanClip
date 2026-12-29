@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="205" height="50" viewBox="0 0 205 50">
+  <rect width="205" height="50" rx="12" fill="#4457bf"/>
+  <g fill="white" transform="translate(18 14)"><path d="M0 0h10v10H0zM12 0h10v10H12zM0 12h10v10H0zM12 12h10v10H12z"/></g>
+  <text x="52" y="31" font-family="Segoe UI,Arial,sans-serif" font-size="17" font-weight="600" fill="white">Windows x64</text>
+  <path d="M178 16v12m-5-5 5 5 5-5m-13 6v4h16v-4" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+</svg>
